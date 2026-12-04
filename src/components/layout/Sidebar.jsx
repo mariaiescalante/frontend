@@ -101,162 +101,210 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }) {
     )
   };
 
-  // Sidebar navigation menu items based on granular permissions
-  const menuItems = [
-    // El Dashboard del usuario SIEMPRE es el primer elemento de la barra de navegación
-    userDashboardItem,
-
-    // Admin Modules
+  // Sidebar navigation sections grouped functionally
+  const menuSections = [
     {
-      id: 'admin:users',
-      path: '/admin/users',
-      name: 'Usuarios',
-      icon: UserCog,
-      visible: hasModulePermission(user, 'admin:users')
+      id: 'general',
+      title: null,
+      items: [userDashboardItem]
+    },
+    // Admin Sections
+    {
+      id: 'academic-structure',
+      title: 'Estructura Académica',
+      items: [
+        {
+          id: 'admin:careers',
+          path: '/admin/careers',
+          name: 'Carreras',
+          icon: Award,
+          visible: hasModulePermission(user, 'admin:careers')
+        },
+        {
+          id: 'admin:pensum',
+          path: '/admin/pensum',
+          name: 'Pensum',
+          icon: BookOpen,
+          visible: hasModulePermission(user, 'admin:pensum')
+        },
+        {
+          id: 'admin:classrooms',
+          path: '/admin/classrooms',
+          name: 'Aulas y Espacios',
+          icon: DoorOpen,
+          visible: hasModulePermission(user, 'admin:classrooms')
+        }
+      ]
     },
     {
-      id: 'admin:careers',
-      path: '/admin/careers',
-      name: 'Carreras',
-      icon: Award,
-      visible: hasModulePermission(user, 'admin:careers')
+      id: 'planning',
+      title: 'Planificación',
+      items: [
+        {
+          id: 'admin:periods',
+          path: '/admin/periods',
+          name: 'Períodos',
+          icon: Calendar,
+          visible: hasModulePermission(user, 'admin:periods')
+        },
+        {
+          id: 'admin:sections',
+          path: '/admin/sections',
+          name: 'Secciones',
+          icon: Layers,
+          visible: hasModulePermission(user, 'admin:sections')
+        },
+        {
+          id: 'admin:teacher-assignment',
+          path: '/admin/teacher-assignment',
+          name: 'Asignación Docente',
+          icon: UserCheck,
+          visible: hasModulePermission(user, 'admin:teacher-assignment')
+        }
+      ]
     },
     {
-      id: 'admin:pensum',
-      path: '/admin/pensum',
-      name: 'Pensum',
-      icon: BookOpen,
-      visible: hasModulePermission(user, 'admin:pensum')
+      id: 'study-control',
+      title: 'Control de Estudios',
+      items: [
+        {
+          id: 'admin:pre-registrations',
+          path: '/admin/pre-registrations',
+          name: 'Aspirantes',
+          icon: Users,
+          visible: hasModulePermission(user, 'admin:pre-registrations')
+        },
+        {
+          id: 'admin:enrollments',
+          path: '/admin/enrollments',
+          name: 'Inscripciones',
+          icon: ClipboardCheck,
+          visible: hasModulePermission(user, 'admin:enrollments')
+        },
+        {
+          id: 'admin:grades',
+          path: '/admin/grades',
+          name: 'Notas',
+          icon: ClipboardList,
+          visible: hasModulePermission(user, 'admin:grades')
+        }
+      ]
     },
     {
-      id: 'admin:periods',
-      path: '/admin/periods',
-      name: 'Períodos',
-      icon: Calendar,
-      visible: hasModulePermission(user, 'admin:periods')
+      id: 'system',
+      title: 'Sistema y Seguridad',
+      items: [
+        {
+          id: 'admin:users',
+          path: '/admin/users',
+          name: 'Usuarios',
+          icon: UserCog,
+          visible: hasModulePermission(user, 'admin:users')
+        },
+        {
+          id: 'admin:history',
+          path: '/admin/history',
+          name: 'Historial',
+          icon: History,
+          visible: hasModulePermission(user, 'admin:history')
+        }
+      ]
+    },
+    // Student Sections
+    {
+      id: 'student-academic',
+      title: 'Académico',
+      items: [
+        {
+          id: 'student:pensum',
+          path: '/student/pensum',
+          name: 'Pensum de Estudios',
+          icon: BookOpen,
+          visible: hasModulePermission(user, 'student:pensum')
+        },
+        {
+          id: 'student:enrollment',
+          path: '/student/enrollment',
+          name: 'Inscripción de Materias',
+          icon: ClipboardCheck,
+          visible: hasModulePermission(user, 'student:enrollment') && isEnrollmentOpen
+        },
+        {
+          id: 'student:schedule',
+          path: '/student/schedule',
+          name: 'Mi Horario',
+          icon: Calendar,
+          visible: hasModulePermission(user, 'student:schedule')
+        }
+      ]
     },
     {
-      id: 'admin:enrollments',
-      path: '/admin/enrollments',
-      name: 'Inscripciones',
-      icon: ClipboardCheck,
-      visible: hasModulePermission(user, 'admin:enrollments')
+      id: 'student-records',
+      title: 'Expediente',
+      items: [
+        {
+          id: 'student:record',
+          path: '/student/record',
+          name: 'Récord Académico',
+          icon: History,
+          visible: hasModulePermission(user, 'student:record')
+        },
+        {
+          id: 'student:documents',
+          path: '/student/documents',
+          name: 'Constancias y Reportes',
+          icon: FileLock2,
+          visible: hasModulePermission(user, 'student:documents')
+        },
+        {
+          id: 'student:profile',
+          path: '/student/profile',
+          name: 'Datos Personales',
+          icon: UserCog,
+          visible: hasModulePermission(user, 'student:profile')
+        }
+      ]
+    },
+    // Teacher Sections
+    {
+      id: 'teacher-academic',
+      title: 'Docencia',
+      items: [
+        {
+          id: 'teacher:subjects',
+          path: '/teacher/subjects',
+          name: 'Asignaturas Impartidas',
+          icon: BookOpen,
+          visible: hasModulePermission(user, 'teacher:subjects')
+        },
+        {
+          id: 'teacher:students',
+          path: '/teacher/students',
+          name: 'Estudiantes Inscritos',
+          icon: Users,
+          visible: hasModulePermission(user, 'teacher:students')
+        }
+      ]
     },
     {
-      id: 'admin:sections',
-      path: '/admin/sections',
-      name: 'Secciones',
-      icon: Layers,
-      visible: hasModulePermission(user, 'admin:sections')
-    },
-    {
-      id: 'admin:classrooms',
-      path: '/admin/classrooms',
-      name: 'Aulas y Espacios',
-      icon: DoorOpen,
-      visible: hasModulePermission(user, 'admin:classrooms')
-    },
-    {
-      id: 'admin:teacher-assignment',
-      path: '/admin/teacher-assignment',
-      name: 'Asignación Docente',
-      icon: UserCheck,
-      visible: hasModulePermission(user, 'admin:teacher-assignment')
-    },
-    {
-      id: 'admin:grades',
-      path: '/admin/grades',
-      name: 'Notas',
-      icon: ClipboardList,
-      visible: hasModulePermission(user, 'admin:grades')
-    },
-    {
-      id: 'admin:pre-registrations',
-      path: '/admin/pre-registrations',
-      name: 'Aspirantes',
-      icon: Users,
-      visible: hasModulePermission(user, 'admin:pre-registrations')
-    },
-    {
-      id: 'admin:history',
-      path: '/admin/history',
-      name: 'Historial',
-      icon: History,
-      visible: hasModulePermission(user, 'admin:history')
-    },
-
-    // Student Modules
-    {
-      id: 'student:profile',
-      path: '/student/profile',
-      name: 'Datos Personales',
-      icon: UserCog,
-      visible: hasModulePermission(user, 'student:profile')
-    },
-    {
-      id: 'student:pensum',
-      path: '/student/pensum',
-      name: 'Pensum de Estudios',
-      icon: BookOpen,
-      visible: hasModulePermission(user, 'student:pensum')
-    },
-    {
-      id: 'student:enrollment',
-      path: '/student/enrollment',
-      name: 'Inscripción de Materias',
-      icon: ClipboardCheck,
-      visible: hasModulePermission(user, 'student:enrollment') && isEnrollmentOpen
-    },
-    {
-      id: 'student:schedule',
-      path: '/student/schedule',
-      name: 'Mi Horario',
-      icon: Calendar,
-      visible: hasModulePermission(user, 'student:schedule')
-    },
-    {
-      id: 'student:record',
-      path: '/student/record',
-      name: 'Récord Académico',
-      icon: History,
-      visible: hasModulePermission(user, 'student:record')
-    },
-    {
-      id: 'student:documents',
-      path: '/student/documents',
-      name: 'Constancias y Reportes',
-      icon: FileLock2,
-      visible: hasModulePermission(user, 'student:documents')
-    },
-
-    // Teacher Modules (si tiene módulos docentes como asignaturas impartidas, se muestran en su sección ordenada)
-    {
-      id: 'teacher:subjects',
-      path: '/teacher/subjects',
-      name: 'Asignaturas Impartidas',
-      icon: BookOpen,
-      visible: hasModulePermission(user, 'teacher:subjects')
-    },
-    {
-      id: 'teacher:students',
-      path: '/teacher/students',
-      name: 'Estudiantes Inscritos',
-      icon: Users,
-      visible: hasModulePermission(user, 'teacher:students')
-    },
-    {
-      id: 'teacher:records',
-      path: '/teacher/records',
-      name: 'Cerrar Actas',
-      icon: ClipboardCheck,
-      visible: hasModulePermission(user, 'teacher:records')
-    },
-    {
-      id: 'teacher:history',
-      path: '/teacher/history',
-      name: 'Historial Impartido',
-      icon: History,
-      visible: hasModulePermission(user, 'teacher:history')
+      id: 'teacher-evaluation',
+      title: 'Evaluación',
+      items: [
+        {
+          id: 'teacher:records',
+          path: '/teacher/records',
+          name: 'Cerrar Actas',
+          icon: ClipboardCheck,
+          visible: hasModulePermission(user, 'teacher:records')
+        },
+        {
+          id: 'teacher:history',
+          path: '/teacher/history',
+          name: 'Historial Impartido',
+          icon: History,
+          visible: hasModulePermission(user, 'teacher:history')
+        }
+      ]
     }
   ];
 
@@ -310,33 +358,49 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }) {
 
       {/* Navigation Links */}
       <nav className="sgums-sidebar-nav">
-        {menuItems
-          .filter((item) => item.visible)
-          .map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.path}
-                to={item.path}
-                className={({ isActive }) => {
-                  const nestedActive = location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
-                  return (isActive || nestedActive) ? 'sgums-sidebar-link active' : 'sgums-sidebar-link';
-                }}
-                style={{
-                  justifyContent: isCompact ? 'center' : 'flex-start',
-                  padding: isCompact ? '12px' : '12px 16px'
-                }}
-                onClick={() => {
-                  if (onMobileClose) onMobileClose();
-                }}
-              >
-                <div className="sgums-sidebar-link-icon">
-                  <Icon size={20} />
+        {menuSections.map((section, sIndex) => {
+          const visibleItems = section.items.filter((item) => item.visible);
+          if (visibleItems.length === 0) return null;
+
+          return (
+            <div key={section.id || sIndex} className="sgums-sidebar-group">
+              {section.title && !isCompact && (
+                <div className="sgums-sidebar-group-header">
+                  {section.title}
                 </div>
-                {!isCompact && <span className="sgums-sidebar-link-text">{item.name}</span>}
-              </NavLink>
-            );
-          })}
+              )}
+              {section.title && isCompact && sIndex > 0 && (
+                <div className="sgums-sidebar-divider" />
+              )}
+              {visibleItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.path}
+                    to={item.path}
+                    className={({ isActive }) => {
+                      const nestedActive = location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
+                      return (isActive || nestedActive) ? 'sgums-sidebar-link active' : 'sgums-sidebar-link';
+                    }}
+                    style={{
+                      justifyContent: isCompact ? 'center' : 'flex-start',
+                      padding: isCompact ? '10px 12px' : '9px 14px'
+                    }}
+                    title={isCompact ? item.name : undefined}
+                    onClick={() => {
+                      if (onMobileClose) onMobileClose();
+                    }}
+                  >
+                    <div className="sgums-sidebar-link-icon">
+                      <Icon size={19} />
+                    </div>
+                    {!isCompact && <span className="sgums-sidebar-link-text">{item.name}</span>}
+                  </NavLink>
+                );
+              })}
+            </div>
+          );
+        })}
       </nav>
 
       {/* Sidebar Footer actions */}

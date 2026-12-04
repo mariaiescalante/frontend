@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { X, AlertTriangle, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { X, AlertTriangle, AlertCircle, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { parseApiError } from '../../../utils/errorParser';
 
 const tonePalette = {
   primary: {
@@ -374,6 +375,7 @@ export function AdminPageShell({
   title,
   subtitle,
   actions,
+  headerBottom,
   metrics = [],
   children,
   carouselMetrics = false
@@ -433,9 +435,14 @@ export function AdminPageShell({
                 ) : null}
               </div>
             </div>
-              {actions ? <div className="admin-page-shell-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', justifyContent: 'flex-end' }}>{actions}</div> : null}
+              {actions ? <div className="admin-page-shell-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', justifyContent: 'flex-end', flexShrink: 0 }}>{actions}</div> : null}
+            </div>
+            {headerBottom ? (
+              <div className="admin-page-shell-hero-bottom" style={{ width: '100%', minWidth: 0 }}>
+                {headerBottom}
+              </div>
+            ) : null}
           </div>
-        </div>
       </section>
 
       {metrics.length ? (
@@ -574,9 +581,34 @@ export function ProgressBar({ value, tone = 'primary' }) {
 export function CustomSelect({ value, onChange, options = [], placeholder = 'Seleccionar...', style }) {
   const [isOpen, setIsOpen] = useState(false);
   const [dropUp, setDropUp] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+
   const safeOptions = Array.isArray(options) ? options.filter(Boolean) : [];
-  const selectedOption = safeOptions.find(opt => opt.value === value || String(opt.value) === String(value));
+  const selectedIndex = safeOptions.findIndex(opt => opt.value === value || String(opt.value) === String(value));
+  const selectedOption = selectedIndex >= 0 ? safeOptions[selectedIndex] : null;
+
   const wrapperRef = useRef(null);
+  const listRef = useRef(null);
+  const triggerRef = useRef(null);
+
+  // Sincronizar índice resaltado al abrir el menú
+  useEffect(() => {
+    if (isOpen) {
+      const idx = selectedIndex >= 0 ? selectedIndex : 0;
+      setHighlightedIndex(idx);
+    }
+  }, [isOpen]);
+
+  // Asegurar que la opción resaltada siempre sea visible dentro del scroll
+  useEffect(() => {
+    if (isOpen && listRef.current && highlightedIndex >= 0) {
+      const itemEl = listRef.current.children[highlightedIndex];
+      if (itemEl && typeof itemEl.scrollIntoView === 'function') {
+        itemEl.scrollIntoView({ block: 'nearest' });
+      }
+    }
+  }, [highlightedIndex, isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -602,24 +634,85 @@ export function CustomSelect({ value, onChange, options = [], placeholder = 'Sel
     return () => document.removeEventListener('mousedown', handleClose);
   }, [isOpen]);
 
+  const handleKeyDown = (e) => {
+    if (safeOptions.length === 0) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!isOpen) {
+        setIsOpen(true);
+        const nextIdx = selectedIndex >= 0 ? Math.min(selectedIndex + 1, safeOptions.length - 1) : 0;
+        setHighlightedIndex(nextIdx);
+      } else {
+        setHighlightedIndex(prev => Math.min(prev + 1, safeOptions.length - 1));
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!isOpen) {
+        setIsOpen(true);
+        const prevIdx = selectedIndex >= 0 ? Math.max(selectedIndex - 1, 0) : 0;
+        setHighlightedIndex(prevIdx);
+      } else {
+        setHighlightedIndex(prev => Math.max(prev - 1, 0));
+      }
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (!isOpen) {
+        setIsOpen(true);
+      } else if (highlightedIndex >= 0 && highlightedIndex < safeOptions.length) {
+        const chosen = safeOptions[highlightedIndex];
+        onChange(chosen.value);
+        setIsOpen(false);
+      }
+    } else if (e.key === 'Escape') {
+      if (isOpen) {
+        e.preventDefault();
+        setIsOpen(false);
+      }
+    } else if (e.key === 'Tab') {
+      if (isOpen) {
+        setIsOpen(false);
+      }
+    } else if (e.key === 'Home') {
+      if (isOpen) {
+        e.preventDefault();
+        setHighlightedIndex(0);
+      }
+    } else if (e.key === 'End') {
+      if (isOpen) {
+        e.preventDefault();
+        setHighlightedIndex(safeOptions.length - 1);
+      }
+    } else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      // Búsqueda rápida por primera letra
+      const char = e.key.toLowerCase();
+      const matchIdx = safeOptions.findIndex(opt => (opt.label || '').toLowerCase().startsWith(char));
+      if (matchIdx >= 0) {
+        if (!isOpen) setIsOpen(true);
+        setHighlightedIndex(matchIdx);
+      }
+    }
+  };
+
   return (
     <div ref={wrapperRef} style={{ position: 'relative', width: '100%', ...style }}>
       <div
-        role="button"
+        ref={triggerRef}
+        role="combobox"
+        aria-expanded={isOpen}
+        aria-haspopup="listbox"
         tabIndex={0}
         onClick={() => setIsOpen(!isOpen)}
-        onKeyDown={(e) => {
-          if (e.key === ' ' || e.key === 'Enter') {
-            e.preventDefault();
-            setIsOpen(!isOpen);
-          }
-        }}
+        onKeyDown={handleKeyDown}
+        onFocus={() => setIsFocused(true)}
+        onBlur={() => setIsFocused(false)}
         style={{
           width: '100%',
           minHeight: '42px',
           padding: '10px 14px',
           background: '#ffffff',
-          border: '1px solid #cbd5e1',
+          border: isFocused ? '1px solid #ffd100' : '1px solid #cbd5e1',
+          boxShadow: isFocused ? '0 0 0 3px rgba(255, 209, 0, 0.25)' : 'none',
           borderRadius: '12px',
           textAlign: 'left',
           display: 'flex',
@@ -630,17 +723,31 @@ export function CustomSelect({ value, onChange, options = [], placeholder = 'Sel
           fontFamily: 'var(--font-body)',
           fontSize: '0.95rem',
           userSelect: 'none',
-          boxSizing: 'border-box'
+          boxSizing: 'border-box',
+          outline: 'none',
+          transition: 'border-color 0.15s ease, box-shadow 0.15s ease'
         }}
       >
         <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', paddingRight: '8px' }}>
           {selectedOption ? selectedOption.label : placeholder}
         </span>
-        <span style={{ fontSize: '0.8rem', color: '#64748b', flexShrink: 0 }}>▼</span>
+        <span
+          style={{
+            fontSize: '0.75rem',
+            color: isFocused ? '#b45309' : '#64748b',
+            flexShrink: 0,
+            transform: isOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+            transition: 'transform 0.2s ease'
+          }}
+        >
+          ▼
+        </span>
       </div>
 
       {isOpen && (
         <ul
+          ref={listRef}
+          role="listbox"
           className="custom-select-list"
           style={{
             position: 'absolute',
@@ -663,36 +770,53 @@ export function CustomSelect({ value, onChange, options = [], placeholder = 'Sel
             padding: '6px 0'
           }}
         >
-          {safeOptions.map((opt, idx) => (
-            <li
-              key={`${opt.value ?? idx}-${idx}`}
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setIsOpen(false);
-                onChange(opt.value);
-              }}
-              style={{
-                padding: '10px 14px',
-                cursor: 'pointer',
-                fontSize: '0.9rem',
-                color: '#0f172a',
-                background: (opt.value === value || String(opt.value) === String(value)) ? '#ffd100' : 'transparent',
-                fontWeight: (opt.value === value || String(opt.value) === String(value)) ? '700' : 'normal',
-                transition: 'background 0.15s ease',
-                wordBreak: 'break-word',
-                lineHeight: '1.4'
-              }}
-              onMouseEnter={(e) => {
-                if (opt.value !== value && String(opt.value) !== String(value)) e.currentTarget.style.background = '#f1f5f9';
-              }}
-              onMouseLeave={(e) => {
-                if (opt.value !== value && String(opt.value) !== String(value)) e.currentTarget.style.background = 'transparent';
-              }}
-            >
-              {opt.label}
-            </li>
-          ))}
+          {safeOptions.map((opt, idx) => {
+            const isSelected = opt.value === value || String(opt.value) === String(value);
+            const isHighlighted = idx === highlightedIndex;
+
+            let itemBackground = 'transparent';
+            let itemColor = '#0f172a';
+            let itemFontWeight = 'normal';
+
+            if (isSelected) {
+              itemBackground = '#ffd100';
+              itemFontWeight = '700';
+              itemColor = '#051124';
+            } else if (isHighlighted) {
+              itemBackground = '#f1f5f9';
+              itemFontWeight = '600';
+            }
+
+            return (
+              <li
+                key={`${opt.value ?? idx}-${idx}`}
+                role="option"
+                aria-selected={isSelected}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setIsOpen(false);
+                  onChange(opt.value);
+                  triggerRef.current?.focus();
+                }}
+                onMouseEnter={() => setHighlightedIndex(idx)}
+                style={{
+                  padding: '10px 14px',
+                  cursor: 'pointer',
+                  fontSize: '0.9rem',
+                  color: itemColor,
+                  background: itemBackground,
+                  fontWeight: itemFontWeight,
+                  transition: 'background 0.12s ease',
+                  wordBreak: 'break-word',
+                  lineHeight: '1.4',
+                  borderLeft: isHighlighted && !isSelected ? '3px solid #cbd5e1' : '3px solid transparent'
+                }}
+              >
+                {opt.label}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
@@ -825,6 +949,77 @@ export function ConfirmDialog({ open, title, message, confirmText = 'Confirmar',
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+export function FormAlert({ error, onDismiss, style }) {
+  if (!error) return null;
+
+  const parsed = parseApiError(error);
+  if (!parsed) return null;
+
+  const messageText = parsed.message || (typeof error === 'string' ? error : 'Ocurrió un error al procesar la solicitud.');
+  const details = Array.isArray(parsed.details) ? parsed.details.filter(Boolean) : [];
+
+  return (
+    <div
+      role="alert"
+      style={{
+        display: 'flex',
+        alignItems: details.length > 0 ? 'flex-start' : 'center',
+        justifyContent: 'space-between',
+        gap: '10px',
+        padding: '11px 14px',
+        borderRadius: '10px',
+        background: '#fff1f2',
+        border: '1px solid #fecdd3',
+        color: '#b91c1c',
+        fontSize: '0.88rem',
+        lineHeight: 1.45,
+        marginBottom: '14px',
+        boxShadow: '0 2px 6px rgba(185, 28, 28, 0.05)',
+        ...style
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: details.length > 0 ? 'flex-start' : 'center', gap: '8px', flex: 1, minWidth: 0 }}>
+        <AlertCircle size={16} style={{ flexShrink: 0, marginTop: details.length > 0 ? '2px' : 0, color: '#dc2626' }} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontWeight: 600 }}>{messageText}</div>
+          {details.length > 0 && (
+            <ul style={{ margin: '4px 0 0', paddingLeft: '18px', fontSize: '0.84rem', color: '#991b1b' }}>
+              {details.map((item, idx) => (
+                <li key={idx} style={{ marginTop: '2px' }}>{item}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      {onDismiss && (
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Cerrar alerta"
+          style={{
+            background: 'transparent',
+            border: 'none',
+            cursor: 'pointer',
+            color: '#b91c1c',
+            opacity: 0.7,
+            padding: '2px',
+            display: 'flex',
+            alignItems: 'center',
+            borderRadius: '4px',
+            flexShrink: 0,
+            transition: 'opacity 0.15s ease'
+          }}
+          onMouseEnter={(e) => { e.currentTarget.style.opacity = '1'; }}
+          onMouseLeave={(e) => { e.currentTarget.style.opacity = '0.7'; }}
+        >
+          <X size={15} />
+        </button>
+      )}
     </div>
   );
 }

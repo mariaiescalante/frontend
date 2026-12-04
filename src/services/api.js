@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { parseApiError } from '../utils/errorParser';
 const BASE_URL = import.meta.env.VITE_API_URL || 'https://backend-sgums.onrender.com/api';
 //const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
 const TOKEN_KEY = 'stitch_token';
@@ -36,14 +37,8 @@ api.interceptors.response.use(
         .join(', ');
     }
 
-    const apiMessage = data?.message || data?.error;
-    let message = apiMessage;
-    if (detailMessage) {
-      message = apiMessage ? `${apiMessage}: ${detailMessage}` : detailMessage;
-    }
-    if (!message) {
-      message = error.message || 'Error de red';
-    }
+    const parsed = parseApiError(error);
+    const message = parsed?.message || apiMessage || error.message || 'Error de comunicación';
 
     if (status === 401) {
       localStorage.removeItem(TOKEN_KEY);
@@ -54,6 +49,7 @@ api.interceptors.response.use(
     normalizedError.status = status;
     normalizedError.data = data;
     normalizedError.response = error.response;
+    normalizedError.parsed = parsed;
 
     return Promise.reject(normalizedError);
   }

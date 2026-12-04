@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
-import { Search, Users, UserPlus, Edit3, Trash2, GraduationCap, Briefcase, Shield, Check, Sparkles, CheckSquare, Square, ClipboardCheck, Layers } from 'lucide-react';
-import { AdminPageShell, ActionButton, DataTable, Modal, SectionCard, StatusBadge, fieldStyle, CustomSelect, Pagination } from './AdminPageShell';
+import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
+import { Search, Users, UserPlus, Edit3, Trash2, GraduationCap, Briefcase, Shield, Check, Sparkles, CheckSquare, Square, ClipboardCheck, Layers, ChevronLeft, ChevronRight } from 'lucide-react';
+import { AdminPageShell, ActionButton, DataTable, Modal, SectionCard, StatusBadge, fieldStyle, CustomSelect, Pagination, FormAlert } from './AdminPageShell';
 import { careerCatalog } from './adminSeedData';
 import { registerUser } from '../../../services/auth';
 import api from '../../../services/api';
@@ -293,9 +293,168 @@ const formatApiError = (error) => {
   return error?.message || 'No fue posible registrar el usuario.';
 };
 
+const defaultRoleTabs = [
+  { id: 'students', label: 'Estudiantes' },
+  { id: 'teachers', label: 'Docentes' },
+  { id: 'admins', label: 'Administradores' },
+  { id: 'control_estudios', label: 'Control de Estudios' },
+  { id: 'gestion_academica', label: 'Gestión Académica' }
+];
 
+export function RoleTabsCarousel({ tabs, activeTab, onSelectTab }) {
+  const scrollRef = useRef(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const checkScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const hasOverflow = el.scrollWidth > el.clientWidth + 2;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(hasOverflow && el.scrollLeft < el.scrollWidth - el.clientWidth - 4);
+  }, []);
+
+  useEffect(() => {
+    checkScroll();
+    const el = scrollRef.current;
+    if (el) {
+      el.addEventListener('scroll', checkScroll, { passive: true });
+    }
+    window.addEventListener('resize', checkScroll);
+    return () => {
+      if (el) el.removeEventListener('scroll', checkScroll);
+      window.removeEventListener('resize', checkScroll);
+    };
+  }, [tabs, checkScroll]);
+
+  useEffect(() => {
+    const timer = setTimeout(checkScroll, 120);
+    return () => clearTimeout(timer);
+  }, [tabs, activeTab, checkScroll]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const activeBtn = el.querySelector('[data-active="true"]');
+    if (activeBtn) {
+      activeBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+    }
+  }, [activeTab]);
+
+  const handleScroll = (dir) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const scrollStep = 200;
+    el.scrollBy({
+      left: dir === 'left' ? -scrollStep : scrollStep,
+      behavior: 'smooth'
+    });
+  };
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '100%', maxWidth: '100%', minWidth: 0 }}>
+      {/* Flecha Izquierda */}
+      {canScrollLeft && (
+        <button
+          type="button"
+          onClick={() => handleScroll('left')}
+          aria-label="Ver roles anteriores"
+          title="Ver roles anteriores"
+          style={{
+            width: '34px',
+            height: '34px',
+            borderRadius: '50%',
+            background: 'rgba(255, 255, 255, 0.22)',
+            border: '1px solid rgba(255, 255, 255, 0.45)',
+            color: '#ffffff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            flexShrink: 0,
+            backdropFilter: 'blur(8px)',
+            transition: 'all 0.2s ease',
+            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.25)'
+          }}
+          onMouseEnter={e => { e.currentTarget.style.background = 'rgba(255, 255, 255, 0.38)'; e.currentTarget.style.transform = 'scale(1.08)'; }}
+          onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255, 255, 255, 0.22)'; e.currentTarget.style.transform = 'scale(1)'; }}
+        >
+          <ChevronLeft size={18} />
+        </button>
+      )}
+
+      {/* Track de botones con scroll horizontal suave */}
+      <div
+        ref={scrollRef}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          overflowX: 'auto',
+          scrollBehavior: 'smooth',
+          scrollbarWidth: 'none',
+          msOverflowStyle: 'none',
+          padding: '4px 2px',
+          flex: '1 1 auto',
+          minWidth: 0
+        }}
+      >
+        {tabs.map((tab) => {
+          const isActive = activeTab === tab.id;
+          return (
+            <ActionButton
+              key={tab.id}
+              data-active={isActive ? 'true' : 'false'}
+              variant={isActive ? 'accent' : 'secondary'}
+              onClick={() => onSelectTab(tab.id)}
+              style={{
+                flexShrink: 0,
+                whiteSpace: 'nowrap',
+                fontWeight: isActive ? 800 : 600,
+                boxShadow: isActive ? '0 4px 16px rgba(255, 209, 0, 0.45)' : undefined
+              }}
+            >
+              {tab.label}
+            </ActionButton>
+          );
+        })}
+      </div>
+
+      {/* Flecha Derecha */}
+      {canScrollRight && (
+        <button
+          type="button"
+          onClick={() => handleScroll('right')}
+          aria-label="Ver más roles"
+          title="Ver más roles"
+          style={{
+            width: '34px',
+            height: '34px',
+            borderRadius: '50%',
+            background: 'rgba(255, 255, 255, 0.22)',
+            border: '1px solid rgba(255, 255, 255, 0.45)',
+            color: '#ffffff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            flexShrink: 0,
+            backdropFilter: 'blur(8px)',
+            transition: 'all 0.2s ease',
+            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.25)'
+          }}
+          onMouseEnter={e => { e.currentTarget.style.background = 'rgba(255, 255, 255, 0.38)'; e.currentTarget.style.transform = 'scale(1.08)'; }}
+          onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255, 255, 255, 0.22)'; e.currentTarget.style.transform = 'scale(1)'; }}
+        >
+          <ChevronRight size={18} />
+        </button>
+      )}
+    </div>
+  );
+}
 
 export default function UserManagement() {
+  const roleTabs = defaultRoleTabs;
   const [activeTab, setActiveTab] = useState('students');
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('Todos');
@@ -390,6 +549,8 @@ export default function UserManagement() {
     loadAcademicTitles();
     return () => { isMounted = false; };
   }, []);
+
+
 
 
 
@@ -880,7 +1041,7 @@ export default function UserManagement() {
       setShowPassword(false);
     } catch (error) {
       console.error('User save error:', error?.data || error);
-      setFormError(formatApiError(error));
+      setFormError(error?.parsed || error?.message || formatApiError(error));
     } finally {
       setSubmitting(false);
     }
@@ -893,50 +1054,17 @@ export default function UserManagement() {
       subtitle="Registro, edición y gestión de estudiantes, docentes, administradores, control de estudios y gestión académica."
       carouselMetrics={true}
       actions={
-        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-            <ActionButton
-              variant={activeTab === 'students' ? 'accent' : 'secondary'}
-              onClick={() => { setActiveTab('students'); setCurrentPage(1); }}
-              style={activeTab === 'students' ? { fontWeight: 800, borderColor: '#f5c400', boxShadow: '0 6px 18px rgba(255, 209, 0, 0.35)' } : undefined}
-            >
-              Estudiantes
-            </ActionButton>
-            <ActionButton
-              variant={activeTab === 'teachers' ? 'accent' : 'secondary'}
-              onClick={() => { setActiveTab('teachers'); setCurrentPage(1); }}
-              style={activeTab === 'teachers' ? { fontWeight: 800, borderColor: '#f5c400', boxShadow: '0 6px 18px rgba(255, 209, 0, 0.35)' } : undefined}
-            >
-              Docentes
-            </ActionButton>
-            <ActionButton
-              variant={activeTab === 'admins' ? 'accent' : 'secondary'}
-              onClick={() => { setActiveTab('admins'); setCurrentPage(1); }}
-              style={activeTab === 'admins' ? { fontWeight: 800, borderColor: '#f5c400', boxShadow: '0 6px 18px rgba(255, 209, 0, 0.35)' } : undefined}
-            >
-              Administradores
-            </ActionButton>
-            <ActionButton
-              variant={activeTab === 'control_estudios' ? 'accent' : 'secondary'}
-              onClick={() => { setActiveTab('control_estudios'); setCurrentPage(1); }}
-              style={activeTab === 'control_estudios' ? { fontWeight: 800, borderColor: '#f5c400', boxShadow: '0 6px 18px rgba(255, 209, 0, 0.35)' } : undefined}
-            >
-              Control de Estudios
-            </ActionButton>
-            <ActionButton
-              variant={activeTab === 'gestion_academica' ? 'accent' : 'secondary'}
-              onClick={() => { setActiveTab('gestion_academica'); setCurrentPage(1); }}
-              style={activeTab === 'gestion_academica' ? { fontWeight: 800, borderColor: '#f5c400', boxShadow: '0 6px 18px rgba(255, 209, 0, 0.35)' } : undefined}
-            >
-              Gestión Académica
-            </ActionButton>
-          </div>
-
-          <div style={{ width: '1px', height: '28px', background: 'rgba(255, 255, 255, 0.25)', margin: '0 4px' }} />
-
-          <ActionButton variant="accent" onClick={() => openUserModal()}>
-            <UserPlus size={16} /> Nuevo usuario
-          </ActionButton>
+        <ActionButton variant="accent" onClick={() => openUserModal()} style={{ flexShrink: 0 }}>
+          <UserPlus size={16} /> Nuevo usuario
+        </ActionButton>
+      }
+      headerBottom={
+        <div style={{ marginTop: '8px', paddingTop: '16px', borderTop: '1px solid rgba(255, 255, 255, 0.12)', width: '100%', minWidth: 0 }}>
+          <RoleTabsCarousel
+            tabs={roleTabs}
+            activeTab={activeTab}
+            onSelectTab={(tabId) => { setActiveTab(tabId); setCurrentPage(1); }}
+          />
         </div>
       }
       metrics={[
@@ -1131,9 +1259,7 @@ export default function UserManagement() {
         )}
 
         {formError ? (
-          <div style={{ marginBottom: '16px', padding: '12px 14px', borderRadius: '12px', background: '#fff1f2', color: '#b91c1c', border: '1px solid #fecdd3', fontSize: '0.92rem', fontWeight: 600 }}>
-            {formError}
-          </div>
+          <FormAlert error={formError} onDismiss={() => setFormError('')} style={{ marginBottom: '16px' }} />
         ) : null}
 
         {/* Pestañas superiores del Modal: 1. Datos Personales | 2. Permisos y Módulos */}

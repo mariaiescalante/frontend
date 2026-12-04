@@ -86,9 +86,13 @@ export default function TeacherRecords() {
 
   const openCount = records.filter((record) => record.status !== 'cerrada').length;
   const selectedPeriodObj = periods.find(p => String(p.id_period) === String(selectedPeriod));
-  const isCulminado = selectedPeriodObj?.period_status === 'Culminado';
+  const isPeriodActive = selectedPeriodObj?.period_status === 'Activo';
 
   const closeRecord = (record) => {
+    if (!isPeriodActive) {
+      showNotification('error', 'No se pueden cerrar actas en un período que no está activo.');
+      return;
+    }
     if (record.detailsCount === 0) {
       showNotification('error', 'Esta sección no tiene estudiantes inscritos.');
       return;
@@ -197,8 +201,10 @@ export default function TeacherRecords() {
                 <td>
                   {record.status === 'cerrada' ? (
                     <StatusBadge tone="warning">Bloqueada</StatusBadge>
-                  ) : isCulminado ? (
-                    <StatusBadge tone="danger">Período culminado</StatusBadge>
+                  ) : !isPeriodActive ? (
+                    <StatusBadge tone="danger">
+                      {selectedPeriodObj?.period_status === 'Culminado' ? 'Período culminado' : 'Período inactivo'}
+                    </StatusBadge>
                   ) : (
                     <ActionButton 
                       variant="secondary" 

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { BookMarked, Layers3, PlusCircle, Trash2, CheckCircle2, AlertTriangle, XCircle, Eye, EyeOff } from 'lucide-react';
-import { AdminPageShell, ActionButton, Modal, SectionCard, StatusBadge, fieldStyle, CustomSelect } from './AdminPageShell';
+import { AdminPageShell, ActionButton, Modal, SectionCard, StatusBadge, fieldStyle, CustomSelect, FormAlert } from './AdminPageShell';
 import api from '../../../services/api';
 import {
   LIMITS,
@@ -24,6 +24,8 @@ export default function PensumManagement() {
   const [semesterFilter, setSemesterFilter] = useState('Todos');
   const [modalOpen, setModalOpen] = useState(false);
   const [pensumModalOpen, setPensumModalOpen] = useState(false);
+  const [pensumModalError, setPensumModalError] = useState('');
+  const [subjectModalError, setSubjectModalError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [deleteDialog, setDeleteDialog] = useState({ open: false, id: null, name: '', code: '' });
   const [passwordDialog, setPasswordDialog] = useState({ open: false, id: null });
@@ -168,6 +170,7 @@ export default function PensumManagement() {
   }, [semesterFilter, semestersWithSubjects]);
 
   const handleOpenPensumModal = () => {
+    setPensumModalError('');
     setPensumForm({
       id_career: selectedCareer?.id_career || '',
       name_pensum: '',
@@ -180,16 +183,43 @@ export default function PensumManagement() {
   const handleSavePensum = async () => {
     if (submittingRef.current) return;
     try {
+      setPensumModalError('');
       const { id_career, name_pensum, resolution_date, is_active } = pensumForm;
       const cleanName = (name_pensum || '').trim();
       if (!id_career || !cleanName) {
-        alert('Por favor complete todos los campos requeridos.');
+        setPensumModalError('Por favor complete todos los campos requeridos.');
         return;
       }
       if (cleanName.length < LIMITS.TITLE_MIN || cleanName.length > LIMITS.TITLE_MAX) {
-        alert(`El nombre del pensum debe tener entre ${LIMITS.TITLE_MIN} y ${LIMITS.TITLE_MAX} caracteres.`);
+        setPensumModalError(`El nombre del pensum debe tener entre ${LIMITS.TITLE_MIN} y ${LIMITS.TITLE_MAX} caracteres.`);
         return;
       }
+
+      const todayStr = new Date().toISOString().split('T')[0];
+      const currentYear = new Date().getFullYear();
+
+      if (resolution_date && typeof resolution_date === 'string' && resolution_date.trim()) {
+        const trimmedDate = resolution_date.trim();
+        if (trimmedDate > todayStr) {
+          setPensumModalError('La fecha de resolución no puede ser una fecha futura.');
+          return;
+        }
+        if (trimmedDate < '1970-01-01') {
+          setPensumModalError('La fecha de resolución debe ser posterior al año 1970.');
+          return;
+        }
+      }
+
+      const yearMatches = cleanName.match(/\b(19\d\d|20\d\d)\b/g);
+      if (yearMatches) {
+        for (const yr of yearMatches) {
+          if (parseInt(yr, 10) > currentYear) {
+            setPensumModalError(`El año indicado en el nombre (${yr}) no puede ser un año futuro.`);
+            return;
+          }
+        }
+      }
+
       submittingRef.current = true;
       setSubmitting(true);
       const payload = {
@@ -203,9 +233,10 @@ export default function PensumManagement() {
       await api.post('/pensums', payload);
       setPensumModalOpen(false);
       await loadData();
+      showNotification('success', 'Plan de estudios (Pensum) creado exitosamente.');
     } catch (err) {
       console.error('Error saving pensum:', err);
-      alert(err.message || 'Error al guardar el pensum');
+      setPensumModalError(err.parsed || err.message || 'Error al guardar el pensum');
     } finally {
       setSubmitting(false);
       submittingRef.current = false;
@@ -213,6 +244,7 @@ export default function PensumManagement() {
   };
 
   const handleOpenAddModal = () => {
+    setSubjectModalError('');
     setForm({
       code_subject: '',
       name_subject: '',
@@ -231,37 +263,44 @@ export default function PensumManagement() {
   const handleSaveSubject = async () => {
     if (submittingRef.current) return;
     try {
+      setSubjectModalError('');
       const { code_subject, name_subject, credit_units, id_pensum, id_semester, id_prerequisite_1, id_prerequisite_2, id_prerequisite_3 } = form;
 
       if (!code_subject || !name_subject || !credit_units || !id_pensum || !id_semester) {
-        alert('Por favor complete todos los campos requeridos.');
+        setSubjectModalError('Por favor complete todos los campos requeridos.');
         return;
       }
 
       const codeErr = validateCodeField(code_subject, 'El código de la materia');
       if (codeErr) {
-        alert(codeErr);
+        setSubjectModalError(codeErr);
         return;
       }
 
       const cleanName = name_subject.trim();
       if (cleanName.length < LIMITS.TITLE_MIN || cleanName.length > LIMITS.TITLE_MAX) {
-        alert(`El nombre de la materia debe tener entre ${LIMITS.TITLE_MIN} y ${LIMITS.TITLE_MAX} caracteres.`);
+        setSubjectModalError(`El nombre de la materia debe tener entre ${LIMITS.TITLE_MIN} y ${LIMITS.TITLE_MAX} caracteres.`);
         return;
       }
 
       const creditsNum = Number(credit_units);
       if (!Number.isInteger(creditsNum) || creditsNum < LIMITS.CREDITS_MIN || creditsNum > LIMITS.CREDITS_MAX) {
-        alert(`Las unidades de crédito deben ser un número entero entre ${LIMITS.CREDITS_MIN} y ${LIMITS.CREDITS_MAX}.`);
+        setSubjectModalError(`Las unidades de crédito deben ser un número entero entre ${LIMITS.CREDITS_MIN} y ${LIMITS.CREDITS_MAX}.`);
+        return;
+      }
+
+      const rawPrereqs = [id_prerequisite_1, id_prerequisite_2, id_prerequisite_3]
+        .map(Number)
+        .filter((val) => !isNaN(val) && val > 0);
+      const uniquePrereqs = [...new Set(rawPrereqs)];
+
+      if (rawPrereqs.length !== uniquePrereqs.length) {
+        setSubjectModalError('No puedes seleccionar la misma materia como prelación más de una vez.');
         return;
       }
 
       submittingRef.current = true;
       setSubmitting(true);
-
-      const prereqs = [id_prerequisite_1, id_prerequisite_2, id_prerequisite_3]
-        .map(Number)
-        .filter((val) => !isNaN(val) && val > 0);
 
       const payload = {
         code_subject: code_subject.trim().toUpperCase(),
@@ -269,7 +308,7 @@ export default function PensumManagement() {
         credit_units: creditsNum,
         id_pensum: Number(id_pensum),
         id_semester: Number(id_semester),
-        id_prerequisites: prereqs
+        id_prerequisites: uniquePrereqs
       };
 
       await api.post('/subjects', payload);
@@ -278,7 +317,7 @@ export default function PensumManagement() {
       await loadData();
     } catch (err) {
       console.error('Error saving subject:', err);
-      alert(err.message || 'Error al guardar la materia');
+      setSubjectModalError(err.parsed || err.message || 'Error al guardar la materia');
     } finally {
       setSubmitting(false);
       submittingRef.current = false;
@@ -330,10 +369,59 @@ export default function PensumManagement() {
     }
   };
 
-  const eligiblePrerequisites = useMemo(() => {
-    if (!currentPensum) return [];
-    return currentPensum.PensumSubjects || [];
-  }, [currentPensum]);
+  // Filtrar prerrequisitos elegibles para evitar que la materia se prele a sí misma
+  const basePrerequisites = useMemo(() => {
+    if (!currentPensum?.PensumSubjects) return [];
+    return currentPensum.PensumSubjects.filter((ps) => {
+      const codeUpper = (form.code_subject || '').trim().toUpperCase();
+      if (codeUpper && (ps.code_subject || '').trim().toUpperCase() === codeUpper) {
+        return false;
+      }
+      if (selectedGlobalSubjectId && Number(ps.id_subject) === Number(selectedGlobalSubjectId)) {
+        return false;
+      }
+      return true;
+    });
+  }, [currentPensum, form.code_subject, selectedGlobalSubjectId]);
+
+  // Prerrequisito 1: excluye lo seleccionado en 2 y 3
+  const optionsPrereq1 = useMemo(() => {
+    const excludedIds = [String(form.id_prerequisite_2), String(form.id_prerequisite_3)].filter(Boolean);
+    const filtered = basePrerequisites.filter(ps => !excludedIds.includes(String(ps.id_pensum_subject)));
+    return [
+      { value: '', label: 'Ninguno' },
+      ...filtered.map(ps => ({
+        value: ps.id_pensum_subject,
+        label: `${ps.Subject?.name_subject || ps.Subject?.name} (${ps.code_subject})`
+      }))
+    ];
+  }, [basePrerequisites, form.id_prerequisite_2, form.id_prerequisite_3]);
+
+  // Prerrequisito 2: excluye lo seleccionado en 1 y 3
+  const optionsPrereq2 = useMemo(() => {
+    const excludedIds = [String(form.id_prerequisite_1), String(form.id_prerequisite_3)].filter(Boolean);
+    const filtered = basePrerequisites.filter(ps => !excludedIds.includes(String(ps.id_pensum_subject)));
+    return [
+      { value: '', label: 'Ninguno' },
+      ...filtered.map(ps => ({
+        value: ps.id_pensum_subject,
+        label: `${ps.Subject?.name_subject || ps.Subject?.name} (${ps.code_subject})`
+      }))
+    ];
+  }, [basePrerequisites, form.id_prerequisite_1, form.id_prerequisite_3]);
+
+  // Prerrequisito 3: excluye lo seleccionado en 1 y 2
+  const optionsPrereq3 = useMemo(() => {
+    const excludedIds = [String(form.id_prerequisite_1), String(form.id_prerequisite_2)].filter(Boolean);
+    const filtered = basePrerequisites.filter(ps => !excludedIds.includes(String(ps.id_pensum_subject)));
+    return [
+      { value: '', label: 'Ninguno' },
+      ...filtered.map(ps => ({
+        value: ps.id_pensum_subject,
+        label: `${ps.Subject?.name_subject || ps.Subject?.name} (${ps.code_subject})`
+      }))
+    ];
+  }, [basePrerequisites, form.id_prerequisite_1, form.id_prerequisite_2]);
 
   const totalSubjectsCount = semestersWithSubjects.reduce((acc, sem) => acc + sem.subjects.length, 0);
 
@@ -559,6 +647,7 @@ export default function PensumManagement() {
           </>
         }
       >
+        <FormAlert error={subjectModalError} onDismiss={() => setSubjectModalError('')} style={{ marginBottom: '14px' }} />
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#64748b' }}>Pensum / Carrera</span>
@@ -687,7 +776,7 @@ export default function PensumManagement() {
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#64748b' }}>
-              Código Base {!isCreatingNewSubject && '🔒'}
+              Código Base {!isCreatingNewSubject && '(Bloqueado)'}
             </span>
             <input
               className="form-input"
@@ -702,7 +791,7 @@ export default function PensumManagement() {
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#64748b' }}>
-              Nombre {!isCreatingNewSubject && '🔒'}
+              Nombre {!isCreatingNewSubject && '(Bloqueado)'}
             </span>
             <input
               className="form-input"
@@ -717,7 +806,7 @@ export default function PensumManagement() {
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#64748b' }}>
-              Unidades de Crédito {!isCreatingNewSubject && '🔒'}
+              Unidades de Crédito {!isCreatingNewSubject && '(Bloqueado)'}
             </span>
             <input
               className="form-input"
@@ -741,10 +830,7 @@ export default function PensumManagement() {
                 <CustomSelect
                   value={form.id_prerequisite_1}
                   onChange={(value) => setForm({ ...form, id_prerequisite_1: value })}
-                  options={[
-                    { value: '', label: 'Ninguno' },
-                    ...eligiblePrerequisites.map((ps) => ({ value: ps.id_pensum_subject, label: `${ps.Subject?.name_subject || ps.Subject?.name} (${ps.code_subject})` }))
-                  ]}
+                  options={optionsPrereq1}
                 />
               </label>
 
@@ -753,10 +839,7 @@ export default function PensumManagement() {
                 <CustomSelect
                   value={form.id_prerequisite_2}
                   onChange={(value) => setForm({ ...form, id_prerequisite_2: value })}
-                  options={[
-                    { value: '', label: 'Ninguno' },
-                    ...eligiblePrerequisites.map((ps) => ({ value: ps.id_pensum_subject, label: `${ps.Subject?.name_subject || ps.Subject?.name} (${ps.code_subject})` }))
-                  ]}
+                  options={optionsPrereq2}
                 />
               </label>
 
@@ -765,10 +848,7 @@ export default function PensumManagement() {
                 <CustomSelect
                   value={form.id_prerequisite_3}
                   onChange={(value) => setForm({ ...form, id_prerequisite_3: value })}
-                  options={[
-                    { value: '', label: 'Ninguno' },
-                    ...eligiblePrerequisites.map((ps) => ({ value: ps.id_pensum_subject, label: `${ps.Subject?.name_subject || ps.Subject?.name} (${ps.code_subject})` }))
-                  ]}
+                  options={optionsPrereq3}
                 />
               </label>
             </div>
@@ -793,6 +873,7 @@ export default function PensumManagement() {
           </>
         }
       >
+        <FormAlert error={pensumModalError} onDismiss={() => setPensumModalError('')} style={{ marginBottom: '14px' }} />
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#64748b' }}>Carrera Asociada</span>
@@ -822,6 +903,8 @@ export default function PensumManagement() {
             <input
               className="form-input"
               type="date"
+              max={new Date().toISOString().split('T')[0]}
+              min="1970-01-01"
               value={pensumForm.resolution_date}
               onChange={(e) => setPensumForm({ ...pensumForm, resolution_date: e.target.value })}
             />

@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
-import { Layers3, PlusSquare, Search } from 'lucide-react';
+import { Layers3, PlusSquare, Search, AlertCircle } from 'lucide-react';
 import { AdminPageShell, ActionButton, Modal, SectionCard, StatusBadge, fieldStyle, ProgressBar, CustomSelect, ConfirmDialog } from './AdminPageShell';
 import api from '../../../services/api';
-import { LIMITS, sanitizeIntRange } from '../../../utils/validation';
+import { LIMITS, sanitizeIntRange, hasScheduleOverlap } from '../../../utils/validation';
 
 const START_HOURS = [
   '07:00 AM',
@@ -206,11 +206,11 @@ export default function SectionsManagement() {
   }, [form.schedule_start, form.schedule_end]);
 
   const conflictSection = useMemo(() => {
-    if (!form.classroom || !form.schedule_day) return null;
+    if (!form.classroom || !form.schedule_day || !form.schedule_start || !form.schedule_end) return null;
     return sections.find(s => {
       if (!editingSection || s.id_section !== editingSection.id_section) {
         if (s.classroom === form.classroom) {
-          return formatScheduleWithAMPM(s.schedule_info) === formatScheduleWithAMPM(currentSchedule);
+          return hasScheduleOverlap(s.schedule_info, currentSchedule);
         }
       }
       return false;
@@ -549,9 +549,10 @@ export default function SectionsManagement() {
               fontSize: '0.84rem',
               display: 'flex',
               alignItems: 'center',
-              gap: '6px'
+              gap: '8px'
             }}>
-              <span>⚠️ <strong>Horario Inválido:</strong> La hora de culminación ({form.schedule_end}) debe ser posterior a la hora de inicio ({form.schedule_start}).</span>
+              <AlertCircle size={15} style={{ flexShrink: 0, color: '#dc2626' }} />
+              <span><strong>Horario Inválido:</strong> La hora de culminación ({form.schedule_end}) debe ser posterior a la hora de inicio ({form.schedule_start}).</span>
             </div>
           )}
           
@@ -583,7 +584,8 @@ export default function SectionsManagement() {
               alignItems: 'center',
               gap: '8px'
             }}>
-              <span>⚠️ <strong>Conflicto de Espacio:</strong> El espacio "{form.classroom}" ya está ocupado en este horario ({currentSchedule}) por la sección <strong>{conflictSection.section_code}</strong> de <strong>{conflictSection.Subject?.name_subject || 'otra asignatura'}</strong>.</span>
+              <AlertCircle size={16} style={{ flexShrink: 0, color: '#dc2626' }} />
+              <span><strong>Conflicto de Espacio:</strong> El espacio "{form.classroom}" ya está ocupado en este horario ({currentSchedule}) por la sección <strong>{conflictSection.section_code}</strong> de <strong>{conflictSection.Subject?.name_subject || 'otra asignatura'}</strong>.</span>
             </div>
           )}
 
@@ -600,7 +602,8 @@ export default function SectionsManagement() {
               alignItems: 'center',
               gap: '8px'
             }}>
-              <span>⚠️ <strong>Advertencia de Aforo:</strong> Los cupos solicitados ({form.quota_max}) superan la capacidad física máxima del aula ({selectedClassroomObj.capacity} puestos).</span>
+              <AlertCircle size={16} style={{ flexShrink: 0, color: '#854d0e' }} />
+              <span><strong>Advertencia de Aforo:</strong> Los cupos solicitados ({form.quota_max}) superan la capacidad física máxima del aula ({selectedClassroomObj.capacity} puestos).</span>
             </div>
           )}
         </div>

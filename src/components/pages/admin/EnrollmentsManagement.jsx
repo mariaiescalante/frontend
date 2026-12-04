@@ -140,6 +140,13 @@ export default function EnrollmentsManagement() {
   const [confirmDeleteDetail, setConfirmDeleteDetail] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  // Derivados de Períodos
+  const activePeriods = useMemo(() => periods.filter((p) => p.period_status === 'Activo'), [periods]);
+  const selectedPeriodObj = useMemo(() => periods.find((p) => String(p.id_period) === String(selectedPeriod)), [periods, selectedPeriod]);
+  const isSelectedPeriodActive = selectedPeriodObj?.period_status === 'Activo';
+  const enrollPeriodObj = useMemo(() => periods.find((p) => String(p.id_period) === String(enrollPeriodId)), [periods, enrollPeriodId]);
+  const isEnrollPeriodActive = enrollPeriodObj?.period_status === 'Activo';
+
   // 1. Cargar períodos al montar y elegir el activo
   useEffect(() => {
     async function init() {
@@ -255,6 +262,7 @@ export default function EnrollmentsManagement() {
         : `ID Estudiante: ${reg.id_student}`;
       const careerName = reg.Student?.Career?.name_career || 'No definida';
       const period = reg.AcademicPeriod?.name_period || 'Desconocido';
+      const periodType = reg.AcademicPeriod?.period_type || 'Semestral';
 
       const detailsForReg = reg.RegistrationDetails || [];
       let totalCredits = 0;
@@ -289,6 +297,7 @@ export default function EnrollmentsManagement() {
         studentObj: reg.Student,
         career: careerName,
         period: period,
+        periodType: periodType,
         courses: details.filter((d) => d.subject_status !== 'Retirado').length,
         totalCredits: totalCredits,
         details: details,
@@ -306,11 +315,22 @@ export default function EnrollmentsManagement() {
     return requests.filter((request) => filter === 'Todos' || request.career === filter);
   }, [filter, requests]);
 
+  // Régimen del período seleccionado en el modal
+  const targetModalRegime = (enrollPeriodObj?.period_type || 'Semestral').toLowerCase();
+
+  // Estudiantes pertenecientes a carreras con el mismo régimen del período
+  const regimeStudents = useMemo(() => {
+    return students.filter((s) => {
+      const studentRegime = (s.Career?.academic_regime || 'Semestral').toLowerCase();
+      return studentRegime === targetModalRegime;
+    });
+  }, [students, targetModalRegime]);
+
   // Filtrado de estudiantes en el modal de inscripción
   const filteredStudents = useMemo(() => {
-    if (!studentSearch.trim()) return students.slice(0, 10);
+    if (!studentSearch.trim()) return regimeStudents.slice(0, 15);
     const q = studentSearch.toLowerCase().trim();
-    return students.filter((s) => {
+    return regimeStudents.filter((s) => {
       const u = s.User;
       const fullName = `${u?.first_name || ''} ${u?.second_name || ''} ${u?.first_lastname || ''} ${u?.second_lastname || ''}`.toLowerCase();
       const doc = (u?.document_id || '').toLowerCase();
@@ -318,7 +338,7 @@ export default function EnrollmentsManagement() {
       const car = (s.Career?.name_career || '').toLowerCase();
       return fullName.includes(q) || doc.includes(q) || email.includes(q) || car.includes(q);
     });
-  }, [students, studentSearch]);
+  }, [regimeStudents, studentSearch]);
 
   // Inscripción previa existente para el estudiante seleccionado en el período del modal
   const existingStudentReg = useMemo(() => {
@@ -420,13 +440,34 @@ export default function EnrollmentsManagement() {
     setSectionSearch('');
     setEnrollError(null);
     setEnrollSuccess(null);
+
+    const stRegime = (preselectedStudent?.Career?.academic_regime || 'Semestral').toLowerCase();
+    const matchingPeriod = activePeriods.find(
+      (p) => (p.period_type || 'Semestral').toLowerCase() === stRegime
+    ) || activePeriods[0] || periods.find((p) => p.period_status === 'Activo');
+
+    if (matchingPeriod) {
+      setEnrollPeriodId(String(matchingPeriod.id_period));
+    }
     setIsEnrollModalOpen(true);
   };
 
   // Procesar envío de inscripción
   const handleEnrollSubmit = async () => {
+    if (!isEnrollPeriodActive) {
+      setEnrollError('Solo se pueden inscribir materias en un período académico activo.');
+      return;
+    }
+
     if (!selectedStudent) {
       setEnrollError('Por favor selecciona un estudiante.');
+      return;
+    }
+
+    const studentRegime = (selectedStudent.Career?.academic_regime || 'Semestral').toLowerCase();
+    const periodRegime = (enrollPeriodObj?.period_type || 'Semestral').toLowerCase();
+    if (studentRegime !== periodRegime) {
+      setEnrollError(`No se puede inscribir: el estudiante pertenece a una carrera de régimen ${selectedStudent.Career?.academic_regime || 'Semestral'} y el período seleccionado es ${enrollPeriodObj?.period_type || 'Semestral'}.`);
       return;
     }
 
@@ -582,6 +623,8 @@ export default function EnrollmentsManagement() {
             <ActionButton
               variant="accent"
               onClick={() => handleOpenEnrollModal()}
+              disabled={activePeriods.length === 0}
+              title={activePeriods.length === 0 ? "No hay períodos académicos activos para inscribir" : "Inscribir Estudiante"}
               style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700 }}
             >
               <UserPlus size={16} /> Inscribir Estudiante
@@ -590,8 +633,8 @@ export default function EnrollmentsManagement() {
             <CustomSelect
               value={selectedPeriod}
               onChange={(val) => { setSelectedPeriod(String(val)); setCurrentPage(1); }}
-              options={periods.map((p) => ({ value: String(p.id_period), label: p.name_period }))}
-              style={{ minWidth: '160px' }}
+              options={periods.map((p) => ({ value: String(p.id_period), label: `${p.name_period} • ${p.period_type || 'Semestral'}${p.period_status === 'Activo' ? ' (Activo)' : ` (${p.period_status})`}` }))}
+              style={{ minWidth: '220px' }}
             />
 
             <CustomSelect
@@ -606,6 +649,15 @@ export default function EnrollmentsManagement() {
           </div>
         }
       >
+        {!isSelectedPeriodActive && selectedPeriodObj && (
+          <div style={{ padding: '12px 16px', marginBottom: '16px', background: '#fffbeb', border: '1px solid #fef3c7', borderRadius: '10px', color: '#92400e', fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <AlertTriangle size={16} style={{ flexShrink: 0 }} />
+            <span>
+              El período <strong>{selectedPeriodObj.name_period} ({selectedPeriodObj.period_type || 'Semestral'})</strong> no está activo (Estatus: {selectedPeriodObj.period_status}). Las opciones de matriculación, anulación y retiro están en modo <strong>solo lectura</strong>.
+            </span>
+          </div>
+        )}
+
         <DataTable columns={["Solicitud", "Estudiante", "Carrera", "Período", "Materias", "Acciones"]}>
           {visibleRequests.map((request) => (
             <tr key={request.id}>
@@ -620,7 +672,12 @@ export default function EnrollmentsManagement() {
               </td>
               <td>{request.career}</td>
               <td>
-                <StatusBadge tone="info">{request.period}</StatusBadge>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                  <StatusBadge tone="info">{request.period}</StatusBadge>
+                  <span style={{ fontSize: '0.76rem', color: '#64748b', fontWeight: 600 }}>
+                    Régimen {request.periodType || 'Semestral'}
+                  </span>
+                </div>
               </td>
               <td>
                 <span style={{ fontWeight: 700, color: '#0f172a' }}>
@@ -638,7 +695,8 @@ export default function EnrollmentsManagement() {
                   <ActionButton
                     variant="danger"
                     onClick={() => setConfirmDeleteReg(request)}
-                    title="Anular inscripción completa"
+                    disabled={!isSelectedPeriodActive}
+                    title={isSelectedPeriodActive ? "Anular inscripción completa" : "No disponible: el período no está activo"}
                   >
                     <Trash2 size={14} />
                   </ActionButton>
@@ -666,17 +724,19 @@ export default function EnrollmentsManagement() {
         footer={
           selectedRequest ? (
             <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
-              <ActionButton
-                variant="accent"
-                onClick={() => {
-                  const st = selectedRequest.studentObj;
-                  setSelectedRequest(null);
-                  handleOpenEnrollModal(st);
-                }}
-                style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
-              >
-                <Plus size={14} /> Inscribir más materias
-              </ActionButton>
+              {isSelectedPeriodActive && (
+                <ActionButton
+                  variant="accent"
+                  onClick={() => {
+                    const st = selectedRequest.studentObj;
+                    setSelectedRequest(null);
+                    handleOpenEnrollModal(st);
+                  }}
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Plus size={14} /> Inscribir más materias
+                </ActionButton>
+              )}
               <ActionButton variant="ghost" onClick={() => setSelectedRequest(null)}>
                 Cerrar
               </ActionButton>
@@ -697,7 +757,9 @@ export default function EnrollmentsManagement() {
               </div>
               <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', padding: '14px 16px', borderRadius: '14px' }}>
                 <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Período</span>
-                <strong style={{ display: 'block', fontSize: '1rem', fontWeight: 800, color: '#1d4ed8', marginTop: '4px' }}>{selectedRequest.period}</strong>
+                <strong style={{ display: 'block', fontSize: '1rem', fontWeight: 800, color: '#1d4ed8', marginTop: '4px' }}>
+                  {selectedRequest.period} ({selectedRequest.periodType || 'Semestral'})
+                </strong>
               </div>
             </div>
 
@@ -753,8 +815,9 @@ export default function EnrollmentsManagement() {
                       <ActionButton
                         variant="ghost"
                         onClick={() => setConfirmDeleteDetail(detail)}
-                        title="Retirar esta asignatura"
-                        style={{ color: '#ef4444', padding: '6px 10px', fontSize: '0.8rem', flexShrink: 0 }}
+                        disabled={!isSelectedPeriodActive}
+                        title={isSelectedPeriodActive ? "Retirar esta asignatura" : "No disponible: el período no está activo"}
+                        style={{ color: isSelectedPeriodActive ? '#ef4444' : '#94a3b8', padding: '6px 10px', fontSize: '0.8rem', flexShrink: 0 }}
                       >
                         <Trash2 size={14} /> Retirar
                       </ActionButton>
@@ -799,7 +862,7 @@ export default function EnrollmentsManagement() {
               <ActionButton
                 variant="accent"
                 onClick={handleEnrollSubmit}
-                disabled={isSubmittingEnroll || !selectedStudent || selectedSections.length === 0}
+                disabled={isSubmittingEnroll || !selectedStudent || selectedSections.length === 0 || !isEnrollPeriodActive}
                 style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, minWidth: '170px' }}
               >
                 {isSubmittingEnroll ? (
@@ -815,6 +878,13 @@ export default function EnrollmentsManagement() {
         }
       >
         <div style={{ display: 'grid', gap: '18px' }}>
+          {activePeriods.length === 0 && (
+            <div style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: '12px 16px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '10px', color: '#b91c1c', fontSize: '0.88rem' }}>
+              <AlertTriangle size={18} style={{ flexShrink: 0 }} />
+              <span>No existe ningún período académico activo en este momento. Las inscripciones solo están permitidas en períodos con estado Activo.</span>
+            </div>
+          )}
+
           {/* Mensajes de Alerta / Éxito */}
           {enrollError && (
             <div style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: '12px 16px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '10px', color: '#b91c1c', fontSize: '0.88rem', wordBreak: 'break-word' }}>
@@ -837,19 +907,54 @@ export default function EnrollmentsManagement() {
                 <GraduationCap size={16} color="#3b82f6" style={{ flexShrink: 0 }} /> <span>1. Datos del Estudiante y Período</span>
               </h4>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#64748b' }}>Período:</span>
-                <CustomSelect
-                  value={enrollPeriodId}
-                  onChange={(val) => {
-                    setEnrollPeriodId(String(val));
-                    setSelectedSections([]);
-                  }}
-                  options={periods.map((p) => ({ value: String(p.id_period), label: p.name_period }))}
-                  style={{ minWidth: '120px', maxWidth: '180px' }}
-                />
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flexShrink: 0 }}>
+                <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#64748b' }}>Período Activo:</span>
+                {activePeriods.length > 0 ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <CustomSelect
+                      value={enrollPeriodId}
+                      onChange={(val) => {
+                        const newPeriodId = String(val);
+                        setEnrollPeriodId(newPeriodId);
+                        setSelectedSections([]);
+                        const newPeriodObj = periods.find((p) => String(p.id_period) === newPeriodId);
+                        const newRegime = (newPeriodObj?.period_type || 'Semestral').toLowerCase();
+                        if (selectedStudent) {
+                          const stRegime = (selectedStudent.Career?.academic_regime || 'Semestral').toLowerCase();
+                          if (stRegime !== newRegime) {
+                            setSelectedStudent(null);
+                          }
+                        }
+                      }}
+                      options={activePeriods.map((p) => ({
+                        value: String(p.id_period),
+                        label: `${p.name_period} • ${p.period_type || 'Semestral'}`
+                      }))}
+                      style={{ minWidth: '220px', maxWidth: '320px' }}
+                    />
+                    {enrollPeriodObj && (
+                      <StatusBadge tone={enrollPeriodObj.period_type === 'Trimestral' ? 'warning' : 'primary'}>
+                        {enrollPeriodObj.period_type || 'Semestral'}
+                      </StatusBadge>
+                    )}
+                  </div>
+                ) : (
+                  <span style={{ fontSize: '0.85rem', color: '#ef4444', fontWeight: 700 }}>
+                    Sin período activo
+                  </span>
+                )}
               </div>
             </div>
+
+            {selectedStudent && selectedStudent.Career?.academic_regime && enrollPeriodObj?.period_type &&
+             selectedStudent.Career.academic_regime.toLowerCase() !== enrollPeriodObj.period_type.toLowerCase() && (
+              <div style={{ background: '#fffbeb', border: '1px solid #fef3c7', padding: '8px 12px', borderRadius: '8px', color: '#92400e', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '12px' }}>
+                <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+                <span>
+                  Atención: La carrera del estudiante es de régimen <strong>{selectedStudent.Career.academic_regime}</strong>, pero el período seleccionado es <strong>{enrollPeriodObj.period_type}</strong>.
+                </span>
+              </div>
+            )}
 
             {!selectedStudent ? (
               <div>
@@ -859,7 +964,7 @@ export default function EnrollmentsManagement() {
                     type="text"
                     value={studentSearch}
                     onChange={(e) => setStudentSearch(e.target.value)}
-                    placeholder="Buscar estudiante por Cédula, Nombre o Carrera..."
+                    placeholder={`Buscar estudiante de régimen ${enrollPeriodObj?.period_type || 'Semestral'} por Cédula, Nombre o Carrera...`}
                     style={{ ...fieldStyle, paddingLeft: '40px' }}
                   />
                 </div>
@@ -868,7 +973,11 @@ export default function EnrollmentsManagement() {
                   {loadingStudents ? (
                     <div style={{ padding: '20px', textAlign: 'center', color: '#64748b', fontSize: '0.88rem' }}>Cargando lista de estudiantes...</div>
                   ) : filteredStudents.length === 0 ? (
-                    <div style={{ padding: '20px', textAlign: 'center', color: '#64748b', fontSize: '0.88rem' }}>No se encontraron estudiantes coincidentes</div>
+                    <div style={{ padding: '24px', textAlign: 'center', color: '#64748b', fontSize: '0.88rem' }}>
+                      {studentSearch.trim()
+                        ? `No se encontraron estudiantes de régimen ${enrollPeriodObj?.period_type || 'Semestral'} con el criterio "${studentSearch}".`
+                        : `No hay estudiantes registrados en carreras de régimen ${enrollPeriodObj?.period_type || 'Semestral'}.`}
+                    </div>
                   ) : (
                     filteredStudents.map((st) => {
                       const u = st.User;
@@ -879,6 +988,13 @@ export default function EnrollmentsManagement() {
                           onClick={() => {
                             setSelectedStudent(st);
                             setSelectedSections([]);
+                            const stRegime = (st.Career?.academic_regime || 'Semestral').toLowerCase();
+                            const matchingPeriod = activePeriods.find(
+                              (p) => (p.period_type || 'Semestral').toLowerCase() === stRegime
+                            );
+                            if (matchingPeriod) {
+                              setEnrollPeriodId(String(matchingPeriod.id_period));
+                            }
                           }}
                           style={{
                             padding: '10px 12px',
@@ -902,7 +1018,11 @@ export default function EnrollmentsManagement() {
                               <span>•</span>
                               <span>{st.Career?.name_career || 'Sin carrera'}</span>
                               <span>•</span>
-                              <span>Sem. {st.Semester?.number_semester || 1}</span>
+                              <span style={{ fontWeight: 600, color: st.Career?.academic_regime === 'Trimestral' ? '#d97706' : '#2563eb' }}>
+                                Régimen {st.Career?.academic_regime || 'Semestral'}
+                              </span>
+                              <span>•</span>
+                              <span>{st.Career?.academic_regime === 'Trimestral' ? 'Trim.' : 'Sem.'} {st.Semester?.number_semester || 1}</span>
                             </div>
                           </div>
                           <ActionButton variant="secondary" style={{ padding: '6px 12px', fontSize: '0.78rem', flexShrink: 0, whiteSpace: 'nowrap' }}>
@@ -931,7 +1051,11 @@ export default function EnrollmentsManagement() {
                       <span>•</span>
                       <span>{selectedStudent.Career?.name_career || 'No asignada'}</span>
                       <span>•</span>
-                      <span>Semestre {selectedStudent.Semester?.number_semester || 1}</span>
+                      <span style={{ fontWeight: 700, color: selectedStudent.Career?.academic_regime === 'Trimestral' ? '#d97706' : '#2563eb' }}>
+                        Régimen {selectedStudent.Career?.academic_regime || 'Semestral'}
+                      </span>
+                      <span>•</span>
+                      <span>{selectedStudent.Career?.academic_regime === 'Trimestral' ? 'Trimestre' : 'Semestre'} {selectedStudent.Semester?.number_semester || 1}</span>
                     </div>
                   </div>
                 </div>

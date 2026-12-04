@@ -1,14 +1,15 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { CalendarDays, CirclePlus, Clock3, Trash2, Edit2 } from 'lucide-react';
-import { AdminPageShell, ActionButton, SectionCard, StatusBadge, CustomSelect, ConfirmDialog } from './AdminPageShell';
+import { AdminPageShell, ActionButton, SectionCard, StatusBadge, CustomSelect, ConfirmDialog, FormAlert } from './AdminPageShell';
 import api from '../../../services/api';
-import { LIMITS, sanitizePeriodName } from '../../../utils/validation';
+import { LIMITS, sanitizePeriodName, validatePeriodDates } from '../../../utils/validation';
 
 export default function AcademicPeriods() {
   const [periods, setPeriods] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [formError, setFormError] = useState('');
 
   const [confirmDelete, setConfirmDelete] = useState({ open: false, id: null, name: '' });
 
@@ -41,6 +42,7 @@ export default function AcademicPeriods() {
   }, []);
 
   const handleStartEdit = (period) => {
+    setFormError('');
     setEditingId(period.id_period);
     setForm({
       name_period: period.name_period,
@@ -53,6 +55,7 @@ export default function AcademicPeriods() {
   };
 
   const handleCancelEdit = () => {
+    setFormError('');
     setEditingId(null);
     setForm({
       name_period: '',
@@ -66,18 +69,26 @@ export default function AcademicPeriods() {
 
   const handleSave = async () => {
     try {
+      setFormError('');
       const { name_period, start_date, end_date, enrollment_status, period_status, period_type } = form;
       const cleanName = (name_period || '').trim();
-      if (!cleanName || !start_date || !end_date) {
-        alert('Por favor complete todos los campos requeridos.');
+      const missingFields = [];
+      if (!cleanName) missingFields.push('Nombre del período');
+      if (!start_date) missingFields.push('Fecha inicio');
+      if (!end_date) missingFields.push('Fecha fin');
+
+      if (missingFields.length > 0) {
+        const label = missingFields.length === 1 ? 'el campo requerido' : 'los siguientes campos requeridos';
+        setFormError(`Por favor completa ${label}: ${missingFields.join(', ')}.`);
         return;
       }
       if (cleanName.length < LIMITS.PERIOD_NAME_MIN || cleanName.length > LIMITS.PERIOD_NAME_MAX) {
-        alert(`El nombre del período debe tener entre ${LIMITS.PERIOD_NAME_MIN} y ${LIMITS.PERIOD_NAME_MAX} caracteres.`);
+        setFormError(`El nombre del período debe tener entre ${LIMITS.PERIOD_NAME_MIN} y ${LIMITS.PERIOD_NAME_MAX} caracteres.`);
         return;
       }
-      if (start_date > end_date) {
-        alert('La fecha de inicio no puede ser posterior a la fecha de culminación.');
+      const dateErr = validatePeriodDates(start_date, end_date, cleanName, period_type, period_status, Boolean(editingId));
+      if (dateErr) {
+        setFormError(dateErr);
         return;
       }
       setSubmitting(true);
@@ -108,7 +119,7 @@ export default function AcademicPeriods() {
       await loadData();
     } catch (err) {
       console.error('Error saving period:', err);
-      alert(err.response?.data?.message || err.message || 'Error al guardar el período académico');
+      setFormError(err.response?.data?.message || err.message || 'Error al guardar el período académico');
     } finally {
       setSubmitting(false);
     }
@@ -293,6 +304,7 @@ export default function AcademicPeriods() {
           }
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <FormAlert error={formError} onDismiss={() => setFormError('')} style={{ marginBottom: '4px' }} />
             {editingId && (
               <div
                 style={{

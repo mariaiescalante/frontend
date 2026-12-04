@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, School, BookOpenCheck, Plus } from 'lucide-react';
-import { AdminPageShell, ActionButton, Modal, SectionCard, StatusBadge, fieldStyle, ProgressBar, CustomSelect } from './AdminPageShell';
+import { AdminPageShell, ActionButton, Modal, SectionCard, StatusBadge, fieldStyle, ProgressBar, CustomSelect, FormAlert } from './AdminPageShell';
 import api from '../../../services/api';
 import {
   LIMITS,
@@ -146,6 +146,27 @@ export default function CareersManagement() {
         return;
       }
 
+      const cleanCode = form.code_career.trim().toUpperCase();
+      const normalizeText = (text) => (text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+      const duplicateCode = careers.some(c => 
+        (!editingCareer || c.id !== editingCareer.id) &&
+        (c.code || '').trim().toUpperCase() === cleanCode
+      );
+      if (duplicateCode) {
+        setFormError('Ya existe una carrera registrada con este código.');
+        return;
+      }
+
+      const duplicateName = careers.some(c => 
+        (!editingCareer || c.id !== editingCareer.id) &&
+        normalizeText(c.name) === normalizeText(cleanName)
+      );
+      if (duplicateName) {
+        setFormError('Ya existe una carrera registrada con este nombre.');
+        return;
+      }
+
       const payload = {
         code_career: form.code_career.trim().toUpperCase(),
         name_career: cleanName,
@@ -165,7 +186,7 @@ export default function CareersManagement() {
       loadCareers();
     } catch (err) {
       console.error('Error saving career:', err);
-      setFormError(err.message || 'Error al guardar la carrera');
+      setFormError(err.parsed || err.message || 'Error al guardar la carrera');
     } finally {
       setSubmitting(false);
     }
@@ -294,9 +315,7 @@ export default function CareersManagement() {
         }
       >
         {formError && (
-          <div style={{ marginBottom: '14px', padding: '12px 14px', borderRadius: '12px', background: '#fff1f2', color: '#b91c1c', border: '1px solid #fecdd3', fontSize: '0.9rem', fontWeight: 600 }}>
-            {formError}
-          </div>
+          <FormAlert error={formError} onDismiss={() => setFormError('')} style={{ marginBottom: '14px' }} />
         )}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '14px' }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>

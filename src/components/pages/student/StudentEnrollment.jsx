@@ -113,7 +113,7 @@ export default function StudentEnrollment() {
         
         if (activePeriod) {
           setHasActivePeriod(true);
-          setActivePeriodName(activePeriod.name_period);
+          setActivePeriodName(`${activePeriod.name_period} (${activePeriod.period_type || 'Semestral'})`);
           setActivePeriodId(activePeriod.id_period);
           const enrollmentOpen = activePeriod.enrollment_status === 'Abierta';
           setIsEnrollmentOpen(enrollmentOpen);

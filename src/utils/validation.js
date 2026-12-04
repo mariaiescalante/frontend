@@ -161,17 +161,14 @@ export function sanitizeIntRange(value = '', min = 1, max = 100) {
  */
 export function sanitizeGradeInput(value = '') {
   if (value === '' || value === null || value === undefined) return '';
-  // Reemplazar coma por punto y eliminar todo lo que no sea dígito o punto
   let cleaned = String(value).replace(/,/g, '.').replace(/[^0-9.]/g, '');
   if (!cleaned) return '';
 
-  // Permitir solo un punto decimal
   const parts = cleaned.split('.');
   if (parts.length > 2) {
     cleaned = `${parts[0]}.${parts.slice(1).join('')}`;
   }
 
-  // Limitar decimales a máximo 2 dígitos
   const [intPart, decPart] = cleaned.split('.');
   if (decPart !== undefined) {
     cleaned = `${intPart}.${decPart.slice(0, 2)}`;
@@ -235,94 +232,280 @@ export function validateDocumentField(value = '', docType = 'V') {
 }
 
 export function validatePhoneField(value = '', required = true) {
-  const digits = String(value || '').replace(/\D/g, '');
-  if (!digits) {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) {
     return required ? 'El número de teléfono es obligatorio.' : '';
   }
+  const digits = trimmed.replace(/\D/g, '');
   if (digits.length < LIMITS.PHONE_MIN || digits.length > LIMITS.PHONE_MAX) {
-    return `El teléfono debe contener solo números y tener entre ${LIMITS.PHONE_MIN} y ${LIMITS.PHONE_MAX} dígitos.`;
+    return `El teléfono debe contener entre ${LIMITS.PHONE_MIN} y ${LIMITS.PHONE_MAX} dígitos.`;
   }
   return '';
 }
 
-export function validateCodeField(value = '', label = 'El código') {
+export function validateUsernameField(value = '', required = true) {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) {
+    return required ? 'El nombre de usuario es obligatorio.' : '';
+  }
+  if (trimmed.length < LIMITS.USERNAME_MIN || trimmed.length > LIMITS.USERNAME_MAX) {
+    return `El nombre de usuario debe tener entre ${LIMITS.USERNAME_MIN} y ${LIMITS.USERNAME_MAX} caracteres.`;
+  }
+  if (!/^[A-Za-z0-9._-]+$/.test(trimmed)) {
+    return 'El usuario solo puede contener letras, números y los signos . _ -';
+  }
+  return '';
+}
+
+export function validateCodeField(value = '', label = 'El código', required = true) {
   const trimmed = String(value || '').trim().toUpperCase();
   if (!trimmed) {
-    return `${label} es obligatorio.`;
+    return required ? `${label} es obligatorio.` : '';
   }
   if (trimmed.length < LIMITS.CODE_MIN || trimmed.length > LIMITS.CODE_MAX) {
     return `${label} debe tener entre ${LIMITS.CODE_MIN} y ${LIMITS.CODE_MAX} caracteres.`;
   }
   if (!CODE_REGEX.test(trimmed)) {
-    return `${label} solo permite letras, números y guiones (ej: ING-SIS).`;
+    return `${label} solo puede contener letras en mayúscula, números y guión (-).`;
+  }
+  return '';
+}
+
+export function validateTitleField(value = '', label = 'El nombre', minLength = LIMITS.TITLE_MIN, maxLength = LIMITS.TITLE_MAX, required = true) {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) {
+    return required ? `${label} es obligatorio.` : '';
+  }
+  if (trimmed.length < minLength || trimmed.length > maxLength) {
+    return `${label} debe tener entre ${minLength} y ${maxLength} caracteres.`;
+  }
+  return '';
+}
+
+export function getMaxBirthDate() {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() - LIMITS.MIN_AGE);
+  return d.toISOString().split('T')[0];
+}
+
+export function validateBirthDate(dateStr = '') {
+  if (!dateStr) return 'La fecha de nacimiento es obligatoria.';
+  const birth = new Date(dateStr + 'T00:00:00');
+  if (isNaN(birth.getTime())) return 'La fecha de nacimiento no es válida.';
+  const maxDate = new Date();
+  maxDate.setFullYear(maxDate.getFullYear() - LIMITS.MIN_AGE);
+  if (birth > maxDate) {
+    return `Debes tener al menos ${LIMITS.MIN_AGE} años para registrarte en el sistema.`;
   }
   return '';
 }
 
 export function validateCareerTerms(totalTerms, regime = 'Semestral') {
-  const num = Number(totalTerms);
-  if (!Number.isInteger(num)) {
-    return 'La duración debe ser un número entero válido.';
-  }
-  if (regime === 'Trimestral') {
+  const num = parseInt(totalTerms, 10);
+  const isTrimestral = String(regime).toLowerCase().includes('trimestr');
+  if (isTrimestral) {
     if (num !== 12) {
-      return 'Para carreras trimestrales la duración debe ser de 12 trimestres.';
+      return 'Una carrera en régimen trimestral debe tener exactamente 12 trimestres.';
     }
   } else {
     if (num !== 8 && num !== 12) {
-      return 'Para carreras semestrales la duración debe ser de 8 o 12 semestres.';
+      return 'Una carrera en régimen semestral debe tener 8 o 12 semestres.';
     }
   }
   return '';
 }
 
-/**
- * Devuelve la fecha máxima permitida (YYYY-MM-DD) para cumplir con la edad mínima (por defecto 17 años).
- */
-export function getMaxBirthDate(minAge = LIMITS.MIN_AGE) {
-  const today = new Date();
-  today.setFullYear(today.getFullYear() - minAge);
-  const year = today.getFullYear();
-  const month = String(today.getMonth() + 1).padStart(2, '0');
-  const day = String(today.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+export function validateGradeField(value = '', required = true) {
+  const trimmed = String(value ?? '').trim();
+  if (trimmed === '') {
+    return required ? 'La calificación es obligatoria.' : '';
+  }
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num < LIMITS.GRADE_MIN || num > LIMITS.GRADE_MAX) {
+    return `La calificación debe ser un número entre ${LIMITS.GRADE_MIN} y ${LIMITS.GRADE_MAX}.`;
+  }
+  return '';
 }
 
-/**
- * Valida que la fecha de nacimiento corresponda a una persona de al menos `minAge` años (17 por defecto).
- */
-export function validateBirthDate(value = '', required = false, minAge = LIMITS.MIN_AGE) {
-  const trimmed = String(value || '').trim();
-  if (!trimmed) {
-    return required ? 'La fecha de nacimiento es obligatoria.' : '';
-  }
-  const parts = trimmed.split('-').map(Number);
-  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) {
-    return 'Ingresa una fecha de nacimiento válida.';
-  }
-  const [birthYear, birthMonth, birthDay] = parts;
-  if (birthYear < 1920) {
-    return 'Ingresa una fecha de nacimiento válida.';
-  }
-  const birthDate = new Date(birthYear, birthMonth - 1, birthDay);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  if (birthDate > today) {
-    return 'La fecha de nacimiento no puede estar en el futuro.';
+export function validatePeriodDates(
+  startDateStr = '',
+  endDateStr = '',
+  periodName = '',
+  periodType = 'Semestral',
+  periodStatus = 'Planificacion',
+  isEditing = false
+) {
+  if (!startDateStr || !endDateStr) {
+    return 'Debes ingresar tanto la fecha de inicio como la fecha de culminación.';
   }
 
-  let age = today.getFullYear() - birthYear;
-  const monthDiff = (today.getMonth() + 1) - birthMonth;
-  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDay)) {
-    age--;
+  const start = new Date(startDateStr + 'T00:00:00');
+  const end = new Date(endDateStr + 'T00:00:00');
+
+  if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+    return 'Las fechas ingresadas no tienen un formato válido.';
   }
 
-  if (age < minAge) {
-    return `La persona debe tener al menos ${minAge} años de edad.`;
+  if (start >= end) {
+    return 'La fecha de inicio debe ser anterior a la fecha de culminación.';
+  }
+
+  const startYear = start.getFullYear();
+  const endYear = end.getFullYear();
+  const currentYear = new Date().getFullYear();
+
+  if (startYear < 2000 || endYear < 2000) {
+    return 'Las fechas del período deben ser posteriores al año 2000.';
+  }
+  if (startYear > currentYear + 3 || endYear > currentYear + 3) {
+    return `Las fechas no pueden superar el año ${currentYear + 3}.`;
+  }
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  // Validación de períodos en el pasado según estado operativo
+  const isHistorical = periodStatus === 'Culminado';
+
+  if (!isHistorical) {
+    // 1. Fecha de culminación no puede estar en el pasado
+    if (end < today) {
+      return 'La fecha de culminación no puede estar en el pasado para un período en planificación o activo. Si es un ciclo anterior ya cerrado, márcalo como "Culminado".';
+    }
+
+    // 2. Margen de cortesía de hasta 30 días para la fecha de inicio al crear un nuevo período
+    if (!isEditing) {
+      const graceDays = 30;
+      const earliestAllowed = new Date(today);
+      earliestAllowed.setDate(earliestAllowed.getDate() - graceDays);
+      if (start < earliestAllowed) {
+        return `La fecha de inicio no puede ser anterior a más de ${graceDays} días en el pasado para un período operativo. Si deseas registrar un período histórico que ya finalizó, márcalo como "Culminado".`;
+      }
+    }
+  } else {
+    // Si se crea o edita como Culminado, no puede terminar en el futuro
+    if (end > today) {
+      return 'Un período no puede marcarse como "Culminado" si su fecha de culminación es futura.';
+    }
+  }
+
+  const diffMs = end.getTime() - start.getTime();
+  const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
+
+  const isTrimestral = (periodType || '').toLowerCase().includes('trimestr');
+  const minDays = isTrimestral ? 60 : 90;
+
+  if (diffDays < minDays) {
+    const regimenDesc = isTrimestral ? 'trimestral (mínimo 60 días)' : 'semestral (mínimo 90 días)';
+    return `La duración del período es muy corta (${diffDays} días). Para un régimen ${regimenDesc}, ingresa fechas con una duración coherente.`;
+  }
+
+  if (diffDays > 366) {
+    return `La duración del período no puede exceder 1 año (366 días). Actualmente abarca ${diffDays} días.`;
+  }
+
+  if (periodName) {
+    const yearMatch = periodName.match(/\b(20\d\d)\b/);
+    if (yearMatch) {
+      const namedYear = parseInt(yearMatch[1], 10);
+      if (startYear !== namedYear && endYear !== namedYear && startYear !== namedYear - 1) {
+        return `El año de las fechas (${startYear} - ${endYear}) no coincide con el año indicado en el nombre del período (${namedYear}).`;
+      }
+    }
   }
 
   return '';
 }
 
+/**
+ * Normaliza nombres de días a formato canónico con tilde.
+ */
+export function normalizeDay(dayStr = '') {
+  if (!dayStr) return '';
+  const clean = String(dayStr).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (clean.startsWith('lun')) return 'Lunes';
+  if (clean.startsWith('mar')) return 'Martes';
+  if (clean.startsWith('mie')) return 'Miércoles';
+  if (clean.startsWith('jue')) return 'Jueves';
+  if (clean.startsWith('vie')) return 'Viernes';
+  if (clean.startsWith('sab')) return 'Sábado';
+  if (clean.startsWith('dom')) return 'Domingo';
+  return String(dayStr).trim();
+}
 
+/**
+ * Convierte una hora en formato string ("08:00 AM", "14:30", "08:00") a minutos desde medianoche (0 - 1440).
+ */
+export function timeStringToMinutes(timeStr = '') {
+  if (!timeStr) return null;
+  const clean = String(timeStr).trim().toLowerCase();
+  const match = clean.match(/^(\d{1,2}):(\d{2})(?:\s*([ap]m))?/);
+  if (!match) return null;
+
+  let hours = parseInt(match[1], 10);
+  const minutes = parseInt(match[2], 10);
+  const ampm = match[3];
+
+  if (ampm === 'pm' && hours < 12) {
+    hours += 12;
+  } else if (ampm === 'am' && hours === 12) {
+    hours = 0;
+  } else if (!ampm) {
+    if (hours >= 1 && hours <= 6) {
+      hours += 12;
+    }
+  }
+
+  return hours * 60 + minutes;
+}
+
+/**
+ * Descompone un string de horario (ej: "Lunes 08:00 AM - 10:00 AM", "Lunes/Miércoles 08:00 - 12:00")
+ * en días y minutos de inicio y fin.
+ */
+export function parseSchedule(scheduleStr = '') {
+  if (!scheduleStr || typeof scheduleStr !== 'string') return null;
+
+  const dashIndex = scheduleStr.indexOf('-');
+  if (dashIndex === -1) return null;
+
+  const leftPart = scheduleStr.substring(0, dashIndex).trim();
+  const rightPart = scheduleStr.substring(dashIndex + 1).trim();
+
+  const timeMatch = leftPart.match(/(\d{1,2}:\d{2}(?:\s*[AaPp][Mm])?)$/);
+  if (!timeMatch) return null;
+
+  const startTimeStr = timeMatch[1];
+  const daysStr = leftPart.substring(0, leftPart.length - startTimeStr.length).trim();
+  const endTimeStr = rightPart;
+
+  const startMinutes = timeStringToMinutes(startTimeStr);
+  const endMinutes = timeStringToMinutes(endTimeStr);
+
+  if (startMinutes === null || endMinutes === null) return null;
+
+  const days = daysStr
+    .split(/[/,]/)
+    .map(d => normalizeDay(d))
+    .filter(Boolean);
+
+  if (days.length === 0) return null;
+
+  return { days, start: startMinutes, end: endMinutes };
+}
+
+/**
+ * Determina si dos horarios académicos se solapan en día e intervalo horario.
+ * Dos intervalos [A_start, A_end] y [B_start, B_end] chocan sii:
+ * comparten al menos un día y: A_start < B_end && A_end > B_start.
+ */
+export function hasScheduleOverlap(scheduleA, scheduleB) {
+  const pA = parseSchedule(scheduleA);
+  const pB = parseSchedule(scheduleB);
+  if (!pA || !pB) return false;
+
+  const hasCommonDay = pA.days.some(day => pB.days.includes(day));
+  if (!hasCommonDay) return false;
+
+  return pA.start < pB.end && pA.end > pB.start;
+}

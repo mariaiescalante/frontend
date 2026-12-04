@@ -160,7 +160,7 @@ export default function TeacherStudents() {
 
   const isEditWindowOpen = useMemo(() => {
     if (!sectionObj) return false;
-    if (sectionObj.AcademicPeriod?.period_status === 'Culminado') return false;
+    if (sectionObj.AcademicPeriod?.period_status !== 'Activo') return false;
     if (editableRecords.length > 0 && editableRecords[0].grade_status === 'Confirmada') return false;
     return true;
   }, [sectionObj, editableRecords]);
@@ -624,8 +624,12 @@ export default function TeacherStudents() {
         </div>
 
         <div style={{ marginTop: '14px', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-          {sectionObj?.AcademicPeriod?.period_status === 'Culminado' ? (
-            <StatusBadge tone="danger">PERÍODO CULMINADO (SOLO LECTURA)</StatusBadge>
+          {sectionObj?.AcademicPeriod?.period_status !== 'Activo' ? (
+            <StatusBadge tone="danger">
+              {sectionObj?.AcademicPeriod?.period_status === 'Culminado'
+                ? 'PERÍODO CULMINADO (SOLO LECTURA)'
+                : 'PERÍODO NO ACTIVO (SOLO LECTURA)'}
+            </StatusBadge>
           ) : (
             <StatusBadge tone={isEditWindowOpen ? 'success' : 'warning'}>
               {isEditWindowOpen ? 'Edicion habilitada' : 'Acta cerrada / Solo lectura'}

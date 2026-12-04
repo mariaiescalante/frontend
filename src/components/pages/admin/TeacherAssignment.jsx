@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { AdminPageShell, ActionButton, SectionCard, StatusBadge, CustomSelect } from './AdminPageShell';
 import api from '../../../services/api';
+import { hasScheduleOverlap } from '../../../utils/validation';
 
 export default function TeacherAssignment() {
   const [careers, setCareers] = useState([]);
@@ -27,6 +28,9 @@ export default function TeacherAssignment() {
   const [submitting, setSubmitting] = useState(false);
   const [periods, setPeriods] = useState([]);
   const [selectedPeriodId, setSelectedPeriodId] = useState('');
+
+  const selectedPeriodObj = useMemo(() => periods.find(p => String(p.id_period) === String(selectedPeriodId)), [periods, selectedPeriodId]);
+  const isPeriodActive = selectedPeriodObj?.period_status === 'Activo';
   const [sectionFilterTab, setSectionFilterTab] = useState('all'); // 'all' | 'unassigned' | 'assigned'
   const [searchQuery, setSearchQuery] = useState('');
   const [notification, setNotification] = useState({ show: false, type: '', message: '' });
@@ -241,12 +245,17 @@ export default function TeacherAssignment() {
     return sections.some(sec => 
       sec.id_section !== selectedSection.id_section &&
       sec.id_teacher === Number(form.id_teacher) &&
-      sec.schedule_info === selectedSection.schedule_info
+      hasScheduleOverlap(sec.schedule_info, selectedSection.schedule_info)
     );
   }, [sections, form.id_teacher, form.id_section]);
 
   const handleSave = async () => {
     try {
+      if (!isPeriodActive) {
+        showNotification('error', `No se pueden asignar docentes en el período "${selectedPeriodObj?.name_period || ''}". Solo está permitido en períodos activos.`);
+        return;
+      }
+
       const { id_section, id_teacher } = form;
       if (!id_section || !id_teacher) {
         showNotification('error', 'Por favor seleccione una sección y un docente.');
@@ -351,19 +360,33 @@ export default function TeacherAssignment() {
           onChange={(e) => setSelectedPeriodId(e.target.value)}
           style={{
             padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1',
-            background: '#fff', fontSize: '0.9rem', fontWeight: 500, minWidth: '220px'
+            background: '#fff', fontSize: '0.9rem', fontWeight: 500, minWidth: '260px'
           }}
         >
           {periods.map(p => (
             <option key={p.id_period} value={p.id_period}>
-              {p.name_period} {p.period_status === 'Activo' ? '(Activo)' : ''}
+              {p.name_period} • {p.period_type || 'Semestral'} {p.period_status === 'Activo' ? '(Activo)' : `(${p.period_status})`}
             </option>
           ))}
         </select>
+        {selectedPeriodObj && (
+          <StatusBadge tone={isPeriodActive ? 'success' : 'danger'}>
+            {isPeriodActive ? 'ACTIVO' : `NO ACTIVO (${selectedPeriodObj.period_status})`}
+          </StatusBadge>
+        )}
         <span style={{ fontSize: '0.82rem', color: '#64748b' }}>
           Total de secciones en este período: <strong>{sections.length}</strong>
         </span>
       </div>
+
+      {!isPeriodActive && selectedPeriodObj && (
+        <div style={{ padding: '12px 16px', marginBottom: '18px', background: '#fffbeb', border: '1px solid #fef3c7', borderRadius: '12px', color: '#92400e', fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <AlertCircle size={18} style={{ flexShrink: 0 }} />
+          <span>
+            El período seleccionado <strong>{selectedPeriodObj.name_period} ({selectedPeriodObj.period_type || 'Semestral'})</strong> no está activo (Estatus: {selectedPeriodObj.period_status}). La asignación y reasignación de docentes se encuentra <strong>bloqueada (Solo Lectura)</strong>. Solo se pueden asignar docentes en períodos con estatus Activo.
+          </span>
+        </div>
+      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 460px), 1fr))', gap: '22px', alignItems: 'start' }}>
         
@@ -443,7 +466,7 @@ export default function TeacherAssignment() {
                         : null;
                       const teacherStatus = teacherName 
                         ? `[Docente actual: ${teacherName}]` 
-                        : '[⚠️ Sin docente asignado]';
+                        : '[Sin docente asignado]';
                       
                       return {
                         value: String(sec.id_section),
@@ -490,8 +513,9 @@ export default function TeacherAssignment() {
             </div>
             
             {scheduleConflict && (
-              <div style={{ marginTop: '16px', padding: '14px 16px', borderRadius: '14px', background: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.18)', color: '#b91c1c', fontSize: '0.9rem', lineHeight: 1.55 }}>
-                ⚠️ <strong>Conflicto de horario:</strong> El docente seleccionado ya tiene asignada otra sección en el mismo horario y día de clase en este período.
+              <div style={{ marginTop: '16px', padding: '12px 16px', borderRadius: '12px', background: '#fff1f2', border: '1px solid #fecdd3', color: '#b91c1c', fontSize: '0.88rem', lineHeight: 1.5, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <AlertCircle size={16} style={{ flexShrink: 0, color: '#dc2626' }} />
+                <span><strong>Conflicto de horario:</strong> El docente seleccionado ya tiene asignada otra sección en el mismo horario y día de clase en este período.</span>
               </div>
             )}
             
@@ -500,7 +524,8 @@ export default function TeacherAssignment() {
                 variant="accent" 
                 onClick={handleSave} 
                 loading={submitting}
-                disabled={submitting || !form.id_section || !form.id_teacher}
+                disabled={submitting || !form.id_section || !form.id_teacher || !isPeriodActive}
+                title={!isPeriodActive ? "No disponible: el período seleccionado no está activo" : "Asignar docente a la sección"}
               >
                 {submitting ? 'Guardando...' : 'Asignar docente a la sección'}
               </ActionButton>
@@ -671,6 +696,8 @@ export default function TeacherAssignment() {
                       <button
                         type="button"
                         onClick={() => handleSelectSectionFromList(sec)}
+                        disabled={!isPeriodActive}
+                        title={!isPeriodActive ? "No disponible: el período seleccionado no está activo" : (isAssigned ? 'Reasignar docente' : 'Asignar docente')}
                         style={{
                           display: 'inline-flex',
                           alignItems: 'center',
@@ -679,10 +706,11 @@ export default function TeacherAssignment() {
                           borderRadius: '8px',
                           fontSize: '0.78rem',
                           fontWeight: 700,
-                          cursor: 'pointer',
+                          cursor: isPeriodActive ? 'pointer' : 'not-allowed',
                           border: isAssigned ? '1px solid #cbd5e1' : 'none',
-                          background: isAssigned ? '#f8fafc' : '#ffd100',
-                          color: '#051124',
+                          background: !isPeriodActive ? '#f1f5f9' : (isAssigned ? '#f8fafc' : '#ffd100'),
+                          color: !isPeriodActive ? '#94a3b8' : '#051124',
+                          opacity: isPeriodActive ? 1 : 0.6,
                           transition: 'all 0.15s ease'
                         }}
                       >

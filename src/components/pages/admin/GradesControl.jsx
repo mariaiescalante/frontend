@@ -107,10 +107,10 @@ export default function GradesControl() {
   }, [rawGrades]);
 
   const isClosed = grades.length > 0 && grades[0].grade_status === 'Confirmada';
-  const isCulminado = selectedSection?.AcademicPeriod?.period_status === 'Culminado';
+  const isPeriodActive = selectedSection?.AcademicPeriod?.period_status === 'Activo';
 
   const updateGrade = (detailId, index, value) => {
-    if (isClosed || isCulminado) return;
+    if (isClosed || !isPeriodActive) return;
     const sanitized = sanitizeGradeInput(value);
     setGrades((currentGrades) => currentGrades.map((student) => {
       if (student.id !== detailId) return student;
@@ -243,14 +243,21 @@ export default function GradesControl() {
              <StatusBadge tone={isClosed ? 'neutral' : 'success'}>
                 {isClosed ? 'ACTA CERRADA (SOLO LECTURA)' : 'ACTA ABIERTA (EDICIÓN HABILITADA)'}
              </StatusBadge>
-             {isCulminado && (
-               <StatusBadge tone="danger">PERÍODO CULMINADO (SOLO LECTURA)</StatusBadge>
+             {!isPeriodActive && (
+               <StatusBadge tone="danger">
+                 {selectedSection?.AcademicPeriod?.period_status === 'Culminado'
+                   ? 'PERÍODO CULMINADO (SOLO LECTURA)'
+                   : 'PERÍODO NO ACTIVO (SOLO LECTURA)'}
+               </StatusBadge>
              )}
            </div>
         </div>
       </SectionCard>
 
-      <SectionCard title="Libro de calificaciones" description={isCulminado ? "Período culminado — solo lectura." : "Edición en línea de cortes parciales y nota final."}>
+      <SectionCard
+        title="Libro de calificaciones"
+        description={!isPeriodActive ? (selectedSection?.AcademicPeriod?.period_status === 'Culminado' ? 'Período culminado — solo lectura.' : 'Período no activo — solo lectura.') : 'Edición en línea de cortes parciales y nota final.'}
+      >
         {grades.length === 0 ? (
            <div style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>No hay alumnos inscritos en esta sección.</div>
         ) : (
@@ -267,19 +274,19 @@ export default function GradesControl() {
                 <div className="grades-input-grid">
                   <label className="form-group" style={{ marginBottom: 0 }}>
                     <span className="form-label">Corte 1 (0–20)</span>
-                    <input className="form-input" inputMode="decimal" maxLength={5} disabled={isClosed || isCulminado} value={student.c1} onChange={(e) => updateGrade(student.id, 0, e.target.value)} />
+                    <input className="form-input" inputMode="decimal" maxLength={5} disabled={isClosed || !isPeriodActive} value={student.c1} onChange={(e) => updateGrade(student.id, 0, e.target.value)} />
                   </label>
                   <label className="form-group" style={{ marginBottom: 0 }}>
                     <span className="form-label">Corte 2 (0–20)</span>
-                    <input className="form-input" inputMode="decimal" maxLength={5} disabled={isClosed || isCulminado} value={student.c2} onChange={(e) => updateGrade(student.id, 1, e.target.value)} />
+                    <input className="form-input" inputMode="decimal" maxLength={5} disabled={isClosed || !isPeriodActive} value={student.c2} onChange={(e) => updateGrade(student.id, 1, e.target.value)} />
                   </label>
                   <label className="form-group" style={{ marginBottom: 0 }}>
                     <span className="form-label">Corte 3 (0–20)</span>
-                    <input className="form-input" inputMode="decimal" maxLength={5} disabled={isClosed || isCulminado} value={student.c3} onChange={(e) => updateGrade(student.id, 2, e.target.value)} />
+                    <input className="form-input" inputMode="decimal" maxLength={5} disabled={isClosed || !isPeriodActive} value={student.c3} onChange={(e) => updateGrade(student.id, 2, e.target.value)} />
                   </label>
                   <label className="form-group" style={{ marginBottom: 0 }}>
                     <span className="form-label">Corte 4 (0–20)</span>
-                    <input className="form-input" inputMode="decimal" maxLength={5} disabled={isClosed || isCulminado} value={student.c4} onChange={(e) => updateGrade(student.id, 3, e.target.value)} />
+                    <input className="form-input" inputMode="decimal" maxLength={5} disabled={isClosed || !isPeriodActive} value={student.c4} onChange={(e) => updateGrade(student.id, 3, e.target.value)} />
                   </label>
                   <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
                     <span className="form-label">Final</span>
@@ -291,10 +298,10 @@ export default function GradesControl() {
           </div>
         )}
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '18px' }}>
-          <ActionButton variant="primary" onClick={handleSaveGrades} disabled={isClosed || isCulminado || isSaving || grades.length === 0}>
+          <ActionButton variant="primary" onClick={handleSaveGrades} disabled={isClosed || !isPeriodActive || isSaving || grades.length === 0}>
             <Save size={16} /> {isSaving ? 'Guardando...' : 'Guardar Notas'}
           </ActionButton>
-          <ActionButton variant="accent" onClick={handleCloseActa} disabled={isClosed || isCulminado || isSaving || grades.length === 0}>Cerrar acta</ActionButton>
+          <ActionButton variant="accent" onClick={handleCloseActa} disabled={isClosed || !isPeriodActive || isSaving || grades.length === 0}>Cerrar acta</ActionButton>
         </div>
       </SectionCard>
       <ConfirmDialog
