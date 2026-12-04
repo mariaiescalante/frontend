@@ -710,8 +710,10 @@ export default function UserManagement() {
     const secondLastNameErr = validatePersonName(form.secondLastName, 'El segundo apellido', false);
     if (secondLastNameErr) return secondLastNameErr;
 
-    const birthDateErr = validateBirthDate(form.birthDate, false, LIMITS.MIN_AGE);
-    if (birthDateErr) return birthDateErr;
+    if (!editingUser) {
+      const birthDateErr = validateBirthDate(form.birthDate, false, LIMITS.MIN_AGE);
+      if (birthDateErr) return birthDateErr;
+    }
 
     const emailErr = validateEmailField(form.email, true);
     if (emailErr) return emailErr;
@@ -964,7 +966,6 @@ export default function UserManagement() {
       first_lastname: form.lastName.trim(),
       second_name: form.secondName.trim() || undefined,
       second_lastname: form.secondLastName.trim() || undefined,
-      date_birth: form.birthDate || null,
       id_role: ROLE_IDS[form.userType] ?? ROLE_IDS.student,
       email: form.email.trim(),
       phone: formatPhone(form.phone),
@@ -975,6 +976,7 @@ export default function UserManagement() {
 
     if (!editingUser) {
       payload.document_id = formatDocumentId(form.documentType, form.documentNumber);
+      payload.date_birth = form.birthDate || null;
     }
 
     if (form.userType === 'student') {
@@ -1388,8 +1390,20 @@ export default function UserManagement() {
                   min="1920-01-01"
                   max={getMaxBirthDate(LIMITS.MIN_AGE)}
                   value={form.birthDate}
-                  onChange={(event) => handleFieldChange('birthDate', event.target.value)}
+                  disabled={Boolean(editingUser)}
+                  readOnly={Boolean(editingUser)}
+                  style={editingUser ? { background: '#f1f5f9', color: '#64748b', cursor: 'not-allowed' } : undefined}
+                  onChange={(event) => {
+                    if (!editingUser) {
+                      handleFieldChange('birthDate', event.target.value);
+                    }
+                  }}
                 />
+                {editingUser && (
+                  <small style={{ color: '#64748b', fontSize: '0.75rem' }}>
+                    La fecha de nacimiento no puede modificarse una vez registrada.
+                  </small>
+                )}
               </label>
               <label className="form-group" style={{ marginBottom: 0 }}>
                 <span className="form-label">Correo</span>
