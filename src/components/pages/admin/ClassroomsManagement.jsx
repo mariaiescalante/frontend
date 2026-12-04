@@ -37,6 +37,17 @@ import {
 
 const CLASSROOM_TYPES = ['Teoría', 'Laboratorio', 'Taller', 'Auditorio'];
 const CLASSROOM_STATUSES = ['Disponible', 'Mantenimiento', 'Inhabilitada'];
+const DEFAULT_BUILDINGS = [
+  'Edificio Central',
+  'Módulo A',
+  'Módulo B',
+  'Módulo C',
+  'Área de Laboratorios',
+  'Edificio Administrativo',
+  'Auditorio Principal'
+];
+const DEFAULT_FLOORS = ['Planta Baja', 'Piso 1', 'Piso 2', 'Piso 3', 'Sótano'];
+const FLOOR_MAX = 30;
 const DAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 const TIME_SLOTS = [
   '07:00 - 08:00',
@@ -76,6 +87,10 @@ export default function ClassroomsManagement() {
   const [confirmDelete, setConfirmDelete] = useState({ open: false, id: null, name: '' });
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [isCustomBuilding, setIsCustomBuilding] = useState(false);
+  const [customBuilding, setCustomBuilding] = useState('');
+  const [isCustomFloor, setIsCustomFloor] = useState(false);
+  const [customFloor, setCustomFloor] = useState('');
 
   // Modal de horario / ocupación
   const [scheduleModal, setScheduleModal] = useState({
@@ -138,6 +153,40 @@ export default function ClassroomsManagement() {
     return ['Todos', ...list];
   }, [classrooms]);
 
+  // Opciones de edificios/módulos para el formulario (catálogo institucional + existentes en BD)
+  const buildingFormOptions = useMemo(() => {
+    const seen = new Set();
+    const merged = [];
+
+    [...DEFAULT_BUILDINGS, ...classrooms.map((c) => (c.building || '').trim())].forEach((name) => {
+      if (!name) return;
+      const key = name.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push({ value: name, label: name });
+      }
+    });
+
+    return merged;
+  }, [classrooms]);
+
+  // Opciones de pisos/niveles para el formulario (catálogo base + existentes en BD)
+  const floorFormOptions = useMemo(() => {
+    const seen = new Set();
+    const merged = [];
+
+    [...DEFAULT_FLOORS, ...classrooms.map((c) => (c.floor || '').trim())].forEach((name) => {
+      if (!name) return;
+      const key = name.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push({ value: name, label: name });
+      }
+    });
+
+    return merged;
+  }, [classrooms]);
+
   // Filtrado de aulas
   const visibleClassrooms = useMemo(() => {
     return classrooms.filter(item => {
@@ -183,6 +232,10 @@ export default function ClassroomsManagement() {
   // Abrir modal nueva aula
   const handleNewClassroom = () => {
     setEditingClassroom(null);
+    setIsCustomBuilding(false);
+    setCustomBuilding('');
+    setIsCustomFloor(false);
+    setCustomFloor('');
     setForm({
       code_classroom: '',
       name_classroom: '',
@@ -200,11 +253,15 @@ export default function ClassroomsManagement() {
   // Abrir modal editar aula
   const handleEditClassroom = (item) => {
     setEditingClassroom(item);
+    setIsCustomBuilding(false);
+    setCustomBuilding('');
+    setIsCustomFloor(false);
+    setCustomFloor('');
     setForm({
       code_classroom: item.code_classroom,
       name_classroom: item.name_classroom,
-      building: item.building || 'Edificio Central',
-      floor: item.floor || 'Planta Baja',
+      building: (item.building || 'Edificio Central').trim(),
+      floor: (item.floor || 'Planta Baja').trim(),
       capacity: item.capacity || 30,
       classroom_type: item.classroom_type || 'Teoría',
       status: item.status || 'Disponible',
@@ -228,6 +285,26 @@ export default function ClassroomsManagement() {
       return;
     }
 
+    const rawBuilding = (isCustomBuilding ? customBuilding : form.building || '').trim().slice(0, LIMITS.BUILDING_MAX);
+    if (rawBuilding.length < 2) {
+      alert('Debe seleccionar o escribir un edificio / módulo válido (mínimo 2 caracteres).');
+      return;
+    }
+    const existingBuildingMatch = buildingFormOptions.find(
+      (opt) => opt.value.toLowerCase() === rawBuilding.toLowerCase()
+    );
+    const resolvedBuilding = existingBuildingMatch ? existingBuildingMatch.value : rawBuilding;
+
+    const rawFloor = (isCustomFloor ? customFloor : form.floor || '').trim().slice(0, FLOOR_MAX);
+    if (rawFloor.length < 2) {
+      alert('Debe seleccionar o escribir un piso / nivel válido (mínimo 2 caracteres).');
+      return;
+    }
+    const existingFloorMatch = floorFormOptions.find(
+      (opt) => opt.value.toLowerCase() === rawFloor.toLowerCase()
+    );
+    const resolvedFloor = existingFloorMatch ? existingFloorMatch.value : rawFloor;
+
     const cap = Number(form.capacity);
     if (!Number.isInteger(cap) || cap < LIMITS.CAPACITY_MIN || cap > LIMITS.CAPACITY_MAX) {
       alert(`La capacidad máxima debe ser un número entero entre ${LIMITS.CAPACITY_MIN} y ${LIMITS.CAPACITY_MAX} estudiantes.`);
@@ -239,7 +316,8 @@ export default function ClassroomsManagement() {
         ...form,
         code_classroom: form.code_classroom.trim().toUpperCase(),
         name_classroom: cleanName,
-        building: (form.building || 'Edificio Central').trim().slice(0, LIMITS.BUILDING_MAX),
+        building: resolvedBuilding,
+        floor: resolvedFloor,
         capacity: cap,
         resources: (form.resources || '').trim().slice(0, LIMITS.RESOURCES_MAX),
         notes: (form.notes || '').trim().slice(0, LIMITS.NOTES_MAX)
@@ -576,27 +654,267 @@ export default function ClassroomsManagement() {
             />
           </label>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#64748b' }}>Edificio / Módulo</span>
-            <input
-              className="form-input"
-              style={fieldStyle}
-              type="text"
-              maxLength={LIMITS.BUILDING_MAX}
-              placeholder="Ej: Edificio Central"
-              value={form.building}
-              onChange={(e) => setForm({ ...form, building: sanitizeTitleText(e.target.value, LIMITS.BUILDING_MAX) })}
-            />
-          </label>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', gridColumn: isCustomBuilding ? '1 / -1' : undefined }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', height: '19px', minHeight: '19px' }}>
+              <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#64748b', whiteSpace: 'nowrap', lineHeight: 1 }}>Edificio / Módulo</span>
+              {!isCustomBuilding && (
+                <button
+                  type="button"
+                  title="Registrar un edificio o módulo nuevo"
+                  onClick={() => {
+                    setIsCustomBuilding(true);
+                    setCustomBuilding('');
+                  }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '3px',
+                    padding: '2px 8px',
+                    borderRadius: '999px',
+                    border: '1px solid rgba(5, 17, 36, 0.16)',
+                    background: 'rgba(255, 209, 0, 0.24)',
+                    color: '#051124',
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    lineHeight: 1.1,
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Plus size={11} /> Nuevo
+                </button>
+              )}
+            </div>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#64748b' }}>Piso / Nivel</span>
-            <CustomSelect
-              value={form.floor}
-              onChange={(val) => setForm({ ...form, floor: val })}
-              options={['Planta Baja', 'Piso 1', 'Piso 2', 'Piso 3', 'Sótano'].map(p => ({ value: p, label: p }))}
-            />
-          </label>
+            {!isCustomBuilding ? (
+              <CustomSelect
+                value={form.building}
+                onChange={(val) => setForm({ ...form, building: val })}
+                options={buildingFormOptions}
+              />
+            ) : (
+              <div
+                style={{
+                  background: '#f8fafc',
+                  border: '1.5px solid #3b82f6',
+                  borderRadius: '14px',
+                  padding: '14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                  boxShadow: '0 4px 14px rgba(59, 130, 246, 0.08)'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 800, color: '#1d4ed8' }}>
+                    <Building2 size={15} /> Registrar nuevo edificio o módulo
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCustomBuilding(false);
+                      setCustomBuilding('');
+                    }}
+                    style={{
+                      border: '1px solid #cbd5e1',
+                      background: '#ffffff',
+                      color: '#475569',
+                      borderRadius: '8px',
+                      padding: '4px 10px',
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    ← Elegir de la lista
+                  </button>
+                </div>
+
+                <div style={{ position: 'relative' }}>
+                  <Building2
+                    size={16}
+                    style={{
+                      position: 'absolute',
+                      left: '12px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: '#3b82f6',
+                      pointerEvents: 'none'
+                    }}
+                  />
+                  <input
+                    className="form-input"
+                    style={{ ...fieldStyle, paddingLeft: '38px', borderColor: '#93c5fd', background: '#ffffff' }}
+                    type="text"
+                    autoFocus
+                    maxLength={LIMITS.BUILDING_MAX}
+                    placeholder="Ej: Módulo D, Edificio de Postgrado, Sede La Fría"
+                    value={customBuilding}
+                    onChange={(e) => setCustomBuilding(sanitizeTitleText(e.target.value, LIMITS.BUILDING_MAX))}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                  {(() => {
+                    const trimmed = customBuilding.trim();
+                    const duplicate = trimmed
+                      ? buildingFormOptions.find(
+                          (opt) => opt.value.toLowerCase() === trimmed.toLowerCase()
+                        )
+                      : null;
+
+                    if (duplicate) {
+                      return (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.75rem', fontWeight: 600, color: '#b45309' }}>
+                          <Info size={13} /> Ya existe &ldquo;{duplicate.value}&rdquo; en la lista; se usará ese mismo edificio.
+                        </span>
+                      );
+                    }
+
+                    return (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.75rem', color: '#64748b' }}>
+                        <Info size={13} /> Al guardar el aula, este edificio quedará disponible automáticamente en la lista.
+                      </span>
+                    );
+                  })()}
+                  <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#94a3b8' }}>
+                    {customBuilding.length}/{LIMITS.BUILDING_MAX}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', gridColumn: isCustomFloor ? '1 / -1' : undefined }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', height: '19px', minHeight: '19px' }}>
+              <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#64748b', whiteSpace: 'nowrap', lineHeight: 1 }}>Piso / Nivel</span>
+              {!isCustomFloor && (
+                <button
+                  type="button"
+                  title="Registrar un piso o nivel nuevo"
+                  onClick={() => {
+                    setIsCustomFloor(true);
+                    setCustomFloor('');
+                  }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '3px',
+                    padding: '2px 8px',
+                    borderRadius: '999px',
+                    border: '1px solid rgba(5, 17, 36, 0.16)',
+                    background: 'rgba(255, 209, 0, 0.24)',
+                    color: '#051124',
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    lineHeight: 1.1,
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Plus size={11} /> Nuevo
+                </button>
+              )}
+            </div>
+
+            {!isCustomFloor ? (
+              <CustomSelect
+                value={form.floor}
+                onChange={(val) => setForm({ ...form, floor: val })}
+                options={floorFormOptions}
+              />
+            ) : (
+              <div
+                style={{
+                  background: '#f8fafc',
+                  border: '1.5px solid #3b82f6',
+                  borderRadius: '14px',
+                  padding: '14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                  boxShadow: '0 4px 14px rgba(59, 130, 246, 0.08)'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 800, color: '#1d4ed8' }}>
+                    <Layers size={15} /> Registrar nuevo piso o nivel
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCustomFloor(false);
+                      setCustomFloor('');
+                    }}
+                    style={{
+                      border: '1px solid #cbd5e1',
+                      background: '#ffffff',
+                      color: '#475569',
+                      borderRadius: '8px',
+                      padding: '4px 10px',
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    ← Elegir de la lista
+                  </button>
+                </div>
+
+                <div style={{ position: 'relative' }}>
+                  <Layers
+                    size={16}
+                    style={{
+                      position: 'absolute',
+                      left: '12px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: '#3b82f6',
+                      pointerEvents: 'none'
+                    }}
+                  />
+                  <input
+                    className="form-input"
+                    style={{ ...fieldStyle, paddingLeft: '38px', borderColor: '#93c5fd', background: '#ffffff' }}
+                    type="text"
+                    autoFocus
+                    maxLength={FLOOR_MAX}
+                    placeholder="Ej: Piso 4, Mezzanina, Área Externa"
+                    value={customFloor}
+                    onChange={(e) => setCustomFloor(sanitizeTitleText(e.target.value, FLOOR_MAX))}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                  {(() => {
+                    const trimmed = customFloor.trim();
+                    const duplicate = trimmed
+                      ? floorFormOptions.find((opt) => opt.value.toLowerCase() === trimmed.toLowerCase())
+                      : null;
+
+                    if (duplicate) {
+                      return (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.75rem', fontWeight: 600, color: '#b45309' }}>
+                          <Info size={13} /> Ya existe &ldquo;{duplicate.value}&rdquo; en la lista; se usará ese mismo nivel.
+                        </span>
+                      );
+                    }
+
+                    return (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.75rem', color: '#64748b' }}>
+                        <Info size={13} /> Al guardar el aula, este nivel quedará disponible automáticamente en la lista.
+                      </span>
+                    );
+                  })()}
+                  <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#94a3b8' }}>
+                    {customFloor.length}/{FLOOR_MAX}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#64748b' }}>Capacidad Máxima</span>

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, School, BookOpenCheck, Plus } from 'lucide-react';
+import { Search, School, BookOpenCheck, Plus, Trash2, AlertTriangle, Eye, EyeOff, CheckCircle2 } from 'lucide-react';
 import { AdminPageShell, ActionButton, Modal, SectionCard, StatusBadge, fieldStyle, ProgressBar, CustomSelect, FormAlert } from './AdminPageShell';
 import api from '../../../services/api';
 import {
@@ -11,50 +11,21 @@ import {
   validateCareerTerms
 } from '../../../utils/validation';
 
-const decorateCareer = (c) => {
-  const code = c.code_career || '';
-  const name = c.name_career || '';
-  
-  let faculty = 'Tecnología';
-  let head = 'Pendiente de asignación';
-  let creditsRequired = 150;
-  let subjects = 50;
-
-  if (code.includes('SIS') || name.toLowerCase().includes('sistemas')) {
-    faculty = 'Tecnología';
-    head = 'Ing. Mariela Rivas';
-    creditsRequired = 160;
-    subjects = 58;
-  } else if (code.includes('IND') || name.toLowerCase().includes('industrial')) {
-    faculty = 'Ingeniería';
-    head = 'Ing. Diego Pineda';
-    creditsRequired = 162;
-    subjects = 56;
-  } else if (code.includes('ADM') || name.toLowerCase().includes('administración')) {
-    faculty = 'Ciencias Económicas';
-    head = 'MSc. Laura Méndez';
-    creditsRequired = 150;
-    subjects = 52;
-  } else if (code.includes('MAT') || name.toLowerCase().includes('matemática')) {
-    faculty = 'Ciencias Básicas';
-    head = 'Dr. Sergio Arias';
-    creditsRequired = 148;
-    subjects = 49;
-  }
-
-  return {
-    id: c.id_career,
-    code: c.code_career,
-    name: c.name_career,
-    semesters: c.total_semesters,
-    regime: c.academic_regime || 'Semestral',
-    status: c.is_active ? 'Activa' : 'Inactiva',
-    faculty,
-    head,
-    creditsRequired,
-    subjects
-  };
-};
+const mapCareer = (c) => ({
+  id: c.id_career,
+  code: c.code_career,
+  name: c.name_career,
+  semesters: Number(c.total_semesters || 0),
+  regime: c.academic_regime || 'Semestral',
+  status: c.is_active ? 'Activa' : 'Inactiva',
+  credits: Number(c.total_credits || 0),
+  subjects: Number(c.total_subjects || 0),
+  studentsCount: Number(c.students_count || 0),
+  pensumsCount: Number(c.pensums_count || 0),
+  activePensumName: c.active_pensum_name || null,
+  coveredSemesters: Number(c.covered_semesters || 0),
+  pensumProgress: Number(c.pensum_progress || 0)
+});
 
 export default function CareersManagement() {
   const navigate = useNavigate();
@@ -65,6 +36,12 @@ export default function CareersManagement() {
   const [editingCareer, setEditingCareer] = useState(null);
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [deleteModal, setDeleteModal] = useState({ open: false, career: null });
+  const [deletePassword, setDeletePassword] = useState('');
+  const [showDeletePassword, setShowDeletePassword] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [feedback, setFeedback] = useState(null);
   const [form, setForm] = useState({
     code_career: '',
     name_career: '',
@@ -78,8 +55,7 @@ export default function CareersManagement() {
       setLoading(true);
       const res = await api.get('/careers');
       const rawCareers = Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
-      const decorated = rawCareers.map(decorateCareer);
-      setCareers(decorated);
+      setCareers(rawCareers.map(mapCareer));
     } catch (err) {
       console.error('Error fetching careers:', err);
     } finally {
@@ -93,7 +69,7 @@ export default function CareersManagement() {
 
   const visibleCareers = useMemo(() => {
     return careers.filter((career) => 
-      `${career.code} ${career.name} ${career.faculty} ${career.regime}`.toLowerCase().includes(query.toLowerCase())
+      `${career.code} ${career.name} ${career.regime} ${career.activePensumName || ''}`.toLowerCase().includes(query.toLowerCase())
     );
   }, [careers, query]);
 
@@ -192,10 +168,52 @@ export default function CareersManagement() {
     }
   };
 
+  const handleOpenDelete = (career) => {
+    setDeletePassword('');
+    setShowDeletePassword(false);
+    setDeleteError('');
+    setDeleteModal({ open: true, career });
+  };
+
+  const handleCloseDelete = () => {
+    if (deleting) return;
+    setDeleteModal({ open: false, career: null });
+    setDeletePassword('');
+    setShowDeletePassword(false);
+    setDeleteError('');
+  };
+
+  const handleConfirmDelete = async () => {
+    const targetCareer = deleteModal.career;
+    if (!targetCareer || deleting) return;
+
+    if (!deletePassword.trim()) {
+      setDeleteError('Debe ingresar su contraseña para confirmar la eliminación.');
+      return;
+    }
+
+    try {
+      setDeleting(true);
+      setDeleteError('');
+      await api.post(`/careers/${targetCareer.id}/delete`, { password: deletePassword });
+      setDeleteModal({ open: false, career: null });
+      setDeletePassword('');
+      setShowDeletePassword(false);
+      setFeedback(`Carrera "${targetCareer.name}" (${targetCareer.code}) eliminada correctamente.`);
+      await loadCareers();
+    } catch (err) {
+      console.error('Error deleting career:', err);
+      setDeleteError(err?.data?.message || err?.message || 'No se pudo eliminar la carrera.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const activeCount = careers.filter(c => c.status === 'Activa').length;
+  const totalSubjectsAll = careers.reduce((acc, c) => acc + c.subjects, 0);
   const avgCredits = careers.length > 0 
-    ? Math.round(careers.reduce((acc, c) => acc + c.creditsRequired, 0) / careers.length)
-    : 150;
+    ? Math.round(careers.reduce((acc, c) => acc + c.credits, 0) / careers.length)
+    : 0;
   const updatesCount = careers.filter(c => c.status !== 'Activa').length;
 
   if (loading) {
@@ -229,15 +247,56 @@ export default function CareersManagement() {
       }
       metrics={[
         { label: 'Carreras activas', value: activeCount.toString(), hint: `${careers.length} programas totales`, icon: School, tone: 'primary' },
-        { label: 'Créditos promedio', value: avgCredits.toString(), hint: 'Base de malla común por programa', icon: BookOpenCheck, tone: 'info' },
-        { label: 'Inactivas', value: updatesCount.toString(), hint: 'Programas en ajuste curricular', icon: BookOpenCheck, tone: 'warning' }
+        { label: 'Créditos promedio', value: avgCredits.toString(), hint: `${totalSubjectsAll} materias cargadas en pensum`, icon: BookOpenCheck, tone: 'info' },
+        { label: 'Inactivas', value: updatesCount.toString(), hint: 'Programas inactivos en catálogo', icon: BookOpenCheck, tone: 'warning' }
       ]}
     >
-      <SectionCard title="Buscador de carreras" description="Filtra por código, nombre o facultad para ubicar un programa académico con rapidez.">
+      {feedback && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            padding: '14px 18px',
+            borderRadius: '14px',
+            background: '#f0fdf4',
+            border: '1px solid #bbf7d0',
+            color: '#166534',
+            fontSize: '0.9rem',
+            fontWeight: 600
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <CheckCircle2 size={18} />
+            {feedback}
+          </span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            aria-label="Cerrar aviso"
+            style={{ background: 'none', border: 'none', color: '#166534', cursor: 'pointer', fontSize: '18px', fontWeight: 700, lineHeight: 1 }}
+          >
+            &times;
+          </button>
+        </div>
+      )}
+
+      <SectionCard title="Buscador de carreras" description="Filtra por código, nombre, régimen o pensum para ubicar un programa académico con rapidez.">
         <div style={{ maxWidth: '420px' }}>
           <div style={{ position: 'relative' }}>
             <Search size={16} style={{ position: 'absolute', left: '14px', top: '14px', color: '#94a3b8', pointerEvents: 'none' }} />
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar carrera" style={{ ...fieldStyle, minHeight: '44px', lineHeight: 1.2, paddingLeft: '42px' }} />
+            <input
+              type="search"
+              name="career-search-query"
+              autoComplete="off"
+              data-lpignore="true"
+              data-1p-ignore="true"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Buscar carrera"
+              style={{ ...fieldStyle, minHeight: '44px', lineHeight: 1.2, paddingLeft: '42px' }}
+            />
           </div>
         </div>
       </SectionCard>
@@ -252,7 +311,9 @@ export default function CareersManagement() {
                   <StatusBadge tone={career.regime === 'Trimestral' ? 'accent' : 'info'}>{career.regime}</StatusBadge>
                 </div>
                 <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#0f172a' }}>{career.name}</h3>
-                <p style={{ margin: 0, color: '#64748b', fontSize: '0.88rem' }}>{career.faculty}</p>
+                <p style={{ margin: 0, color: '#64748b', fontSize: '0.88rem' }}>
+                  {career.activePensumName ? career.activePensumName : 'Sin pensum registrado'}
+                </p>
               </div>
               <div style={{ width: '42px', height: '42px', borderRadius: '12px', background: 'rgba(5, 17, 36, 0.08)', color: '#051124', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <School size={20} />
@@ -265,15 +326,17 @@ export default function CareersManagement() {
                 <strong style={{ color: '#0f172a' }}>{career.code}</strong>
               </div>
               <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px' }}>
-                <span style={{ display: 'block', fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.08em' }}>Director</span>
-                <strong style={{ color: '#0f172a' }}>{career.head}</strong>
+                <span style={{ display: 'block', fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.08em' }}>Estudiantes</span>
+                <strong style={{ color: '#0f172a' }}>
+                  {career.studentsCount} {career.studentsCount === 1 ? 'registrado' : 'registrados'}
+                </strong>
               </div>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '12px' }}>
               <div>
                 <p style={{ margin: '0 0 6px', color: '#64748b', fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase' }}>Créditos</p>
-                <strong>{career.creditsRequired}</strong>
+                <strong>{career.credits}</strong>
               </div>
               <div>
                 <p style={{ margin: '0 0 6px', color: '#64748b', fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase' }}>
@@ -288,13 +351,19 @@ export default function CareersManagement() {
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <span style={{ color: '#64748b', fontSize: '0.82rem', fontWeight: 600 }}>Avance del programa</span>
-              <ProgressBar value={Math.min(100, career.subjects * 1.4)} tone={career.status === 'Activa' ? 'primary' : 'warning'} />
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                <span style={{ color: '#64748b', fontSize: '0.82rem', fontWeight: 600 }}>Cobertura del pensum</span>
+                <span style={{ color: '#475569', fontSize: '0.78rem', fontWeight: 700 }}>
+                  {career.coveredSemesters}/{career.semesters} {career.regime === 'Trimestral' ? 'trimestres' : 'semestres'}
+                </span>
+              </div>
+              <ProgressBar value={career.pensumProgress} tone={career.status === 'Activa' ? 'primary' : 'warning'} />
             </div>
 
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
               <ActionButton variant="secondary" onClick={() => handleEditCareer(career)}>Editar</ActionButton>
               <ActionButton variant="ghost" onClick={() => navigate(`/admin/pensum?career=${career.code}`)}>Ver pensum</ActionButton>
+              <ActionButton variant="danger" icon={Trash2} onClick={() => handleOpenDelete(career)}>Eliminar</ActionButton>
             </div>
           </article>
         ))}
@@ -384,6 +453,180 @@ export default function CareersManagement() {
           </label>
         </div>
       </Modal>
+
+      {deleteModal.open && deleteModal.career && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.6)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+            zIndex: 80
+          }}
+        >
+          <div
+            style={{
+              width: 'min(430px, 100%)',
+              background: '#ffffff',
+              border: '1px solid #dbe4f0',
+              borderRadius: '22px',
+              boxShadow: '0 30px 80px rgba(15, 23, 42, 0.28)',
+              padding: '32px',
+              textAlign: 'center',
+              position: 'relative'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              aria-label="Cerrar"
+              onClick={handleCloseDelete}
+              disabled={deleting}
+              style={{
+                position: 'absolute',
+                top: '14px',
+                right: '14px',
+                width: '36px',
+                height: '36px',
+                borderRadius: '10px',
+                border: '1px solid #e2e8f0',
+                background: '#f8fafc',
+                color: '#475569',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: deleting ? 'not-allowed' : 'pointer',
+                fontSize: '18px',
+                fontWeight: 700
+              }}
+            >
+              &times;
+            </button>
+
+            <div
+              style={{
+                width: '64px',
+                height: '64px',
+                borderRadius: '50%',
+                background: '#fff1f2',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                margin: '0 auto 18px'
+              }}
+            >
+              <AlertTriangle size={28} color="#b91c1c" />
+            </div>
+
+            <h3 style={{ margin: '0 0 10px', fontSize: '1.2rem', fontWeight: 800, color: '#0f172a' }}>
+              Eliminar carrera
+            </h3>
+            <p style={{ margin: '0 0 18px', color: '#64748b', fontSize: '0.92rem', lineHeight: 1.55 }}>
+              ¿Seguro que deseas eliminar permanentemente la carrera{' '}
+              <strong style={{ color: '#0f172a' }}>{deleteModal.career.name}</strong>{' '}
+              ({deleteModal.career.code})? Ingresa tu contraseña para confirmar.
+            </p>
+
+            {deleteError && (
+              <div
+                style={{
+                  marginBottom: '16px',
+                  padding: '12px 14px',
+                  borderRadius: '12px',
+                  background: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  color: '#b91c1c',
+                  fontSize: '0.84rem',
+                  fontWeight: 600,
+                  textAlign: 'left',
+                  lineHeight: 1.45
+                }}
+              >
+                {deleteError}
+              </div>
+            )}
+
+            <form
+              autoComplete="off"
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleConfirmDelete();
+              }}
+            >
+              <div style={{ position: 'relative', marginBottom: '22px' }}>
+                <input
+                  className="form-input"
+                  type="text"
+                  name="confirm-career-delete-secret"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  aria-label="Contraseña de administrador"
+                  value={deletePassword}
+                  onChange={(e) => {
+                    setDeletePassword(e.target.value);
+                    if (deleteError) setDeleteError('');
+                  }}
+                  placeholder="Contraseña de administrador"
+                  autoFocus
+                  disabled={deleting}
+                  style={{
+                    textAlign: 'center',
+                    paddingRight: '44px',
+                    width: '100%',
+                    WebkitTextSecurity: showDeletePassword ? 'none' : 'disc'
+                  }}
+                />
+                <button
+                  type="button"
+                  aria-label={showDeletePassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                  onClick={() => setShowDeletePassword((prev) => !prev)}
+                  disabled={deleting}
+                  style={{
+                    position: 'absolute',
+                    right: '8px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    color: '#64748b',
+                    padding: '8px',
+                    display: 'flex'
+                  }}
+                >
+                  {showDeletePassword ? <EyeOff size={20} /> : <Eye size={20} />}
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+                <ActionButton variant="ghost" onClick={handleCloseDelete} disabled={deleting}>
+                  Cancelar
+                </ActionButton>
+                <ActionButton
+                  type="submit"
+                  variant="danger"
+                  loading={deleting}
+                  disabled={!deletePassword.trim() || deleting}
+                  style={{
+                    background: '#b91c1c',
+                    color: '#ffffff',
+                    border: '1px solid #b91c1c'
+                  }}
+                >
+                  {deleting ? 'Eliminando...' : 'Confirmar y eliminar'}
+                </ActionButton>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </AdminPageShell>
   );
 }

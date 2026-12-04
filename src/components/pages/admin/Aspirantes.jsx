@@ -272,7 +272,16 @@ export default function Aspirantes() {
                   <td><strong>{getApplicantCode(app)}</strong></td>
                   <td><strong>{docText}</strong></td>
                   <td>{fullName}</td>
-                  <td>{app.Career?.name_career || `ID: ${app.id_career}`}</td>
+                  <td>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <span>{app.Career?.name_career || `ID: ${app.id_career}`}</span>
+                      {app.Career?.academic_regime ? (
+                        <span style={{ fontSize: '0.72rem', fontWeight: 700, color: app.Career.academic_regime === 'Trimestral' ? '#b45309' : '#1d4ed8' }}>
+                          {app.Career.academic_regime}
+                        </span>
+                      ) : null}
+                    </div>
+                  </td>
                   <td>{app.entry_mode}</td>
                   <td><StatusBadge tone={statusTone}>{statusText}</StatusBadge></td>
                   <td>{dateText}</td>
@@ -471,7 +480,14 @@ export default function Aspirantes() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   <div>
                     <span style={{ display: 'block', fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700 }}>Carrera de Interés</span>
-                    <strong style={{ color: '#051124', fontSize: '1.05rem' }}>{selectedApplicant.Career?.name_career || `ID: ${selectedApplicant.id_career}`}</strong>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '2px' }}>
+                      <strong style={{ color: '#051124', fontSize: '1.05rem' }}>{selectedApplicant.Career?.name_career || `ID: ${selectedApplicant.id_career}`}</strong>
+                      {selectedApplicant.Career?.academic_regime ? (
+                        <StatusBadge tone={selectedApplicant.Career.academic_regime === 'Trimestral' ? 'warning' : 'info'}>
+                          {selectedApplicant.Career.academic_regime}
+                        </StatusBadge>
+                      ) : null}
+                    </div>
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                     <div>
@@ -479,7 +495,9 @@ export default function Aspirantes() {
                       <strong style={{ color: '#0f172a' }}>{selectedApplicant.entry_mode}</strong>
                     </div>
                     <div>
-                      <span style={{ display: 'block', fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700 }}>Semestre Solicitado</span>
+                      <span style={{ display: 'block', fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700 }}>
+                        {selectedApplicant.Career?.academic_regime === 'Trimestral' ? 'Trimestre Solicitado' : 'Semestre Solicitado'}
+                      </span>
                       <strong style={{ color: '#0f172a' }}>{selectedApplicant.Semester?.number_semester || '1'}</strong>
                     </div>
                   </div>
