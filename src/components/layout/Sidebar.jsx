@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import useAuth from '../../hooks/useAuth';
 import api from '../../services/api';
@@ -19,7 +19,8 @@ import {
   History,
   FileLock2,
   Users,
-  DoorOpen
+  DoorOpen,
+  Clock
 } from 'lucide-react';
 import { hasModulePermission } from '../../constants/permissions';
 import universityLogo from '../../assets/logo-uptnt.png';
@@ -27,7 +28,11 @@ import universityLogo from '../../assets/logo-uptnt.png';
 export default function Sidebar({ mobileOpen = false, onMobileClose }) {
   const { user, logout, isAdmin, isStudent, isTeacher, isControlEstudios, isGestionAcademica } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 900px)').matches
+      : false
+  );
   const [isEnrollmentOpen, setIsEnrollmentOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
@@ -35,12 +40,23 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }) {
   useEffect(() => {
     async function checkEnrollment() {
       try {
-        const res = await api.get('/periods/active');
-        const activePeriod = res.data || res;
-        // Enrollment is open only when status is 'Abierta'
-        setIsEnrollmentOpen(activePeriod?.enrollment_status === 'Abierta');
+        const res = await api.get('/periods');
+        const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
+        const studentRegime = String(
+          user?.academic_regime ||
+          user?.Student?.Career?.academic_regime ||
+          user?.student?.Career?.academic_regime ||
+          'Semestral'
+        ).trim().toLowerCase();
+
+        const matchingActive = list.find(
+          (p) =>
+            p.period_status === 'Activo' &&
+            String(p.period_type || 'Semestral').trim().toLowerCase() === studentRegime
+        );
+
+        setIsEnrollmentOpen(matchingActive?.enrollment_status === 'Abierta');
       } catch {
-        // If there's no active period or error, enrollment is closed by default
         setIsEnrollmentOpen(false);
       }
     }
@@ -50,7 +66,7 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }) {
     return () => {
       window.removeEventListener('academic-period-updated', checkEnrollment);
     };
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia('(max-width: 900px)');
@@ -59,7 +75,6 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }) {
       setIsMobile(event.matches);
     };
 
-    setIsMobile(mediaQuery.matches);
     mediaQuery.addEventListener('change', updateIsMobile);
 
     return () => mediaQuery.removeEventListener('change', updateIsMobile);
@@ -276,6 +291,13 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }) {
           name: 'Asignaturas Impartidas',
           icon: BookOpen,
           visible: hasModulePermission(user, 'teacher:subjects')
+        },
+        {
+          id: 'teacher:availability',
+          path: '/teacher/availability',
+          name: 'Mi Disponibilidad',
+          icon: Clock,
+          visible: hasModulePermission(user, 'teacher:availability') || hasModulePermission(user, 'teacher:subjects')
         },
         {
           id: 'teacher:students',

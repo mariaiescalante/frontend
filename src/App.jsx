@@ -24,6 +24,7 @@ import TeacherSubjects from './components/pages/teacher/TeacherSubjects';
 import TeacherStudents from './components/pages/teacher/TeacherStudents';
 import TeacherRecords from './components/pages/teacher/TeacherRecords';
 import TeacherHistory from './components/pages/teacher/TeacherHistory';
+import TeacherAvailability from './components/pages/teacher/TeacherAvailability';
 import StudentDashboard from './components/pages/student/Dashboard';
 import StudentProfile from './components/pages/student/StudentProfile';
 import StudentPensum from './components/pages/student/StudentPensum';
@@ -197,6 +198,7 @@ function App() {
             <Route path="admin/aspirantes" element={<Navigate to="/admin/pre-registrations" replace />} />
             <Route path="teacher/dashboard" element={<ProtectedRoute permission="teacher:dashboard"><TeacherDashboard /></ProtectedRoute>} />
             <Route path="teacher/subjects" element={<ProtectedRoute permission="teacher:subjects"><TeacherSubjects /></ProtectedRoute>} />
+            <Route path="teacher/availability" element={<ProtectedRoute permission="teacher:subjects"><TeacherAvailability /></ProtectedRoute>} />
             <Route path="teacher/students" element={<ProtectedRoute permission="teacher:students"><TeacherStudents /></ProtectedRoute>} />
             <Route path="teacher/records" element={<ProtectedRoute permission="teacher:records"><TeacherRecords /></ProtectedRoute>} />
             <Route path="teacher/history" element={<ProtectedRoute permission="teacher:history"><TeacherHistory /></ProtectedRoute>} />

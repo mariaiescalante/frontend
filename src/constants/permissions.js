@@ -110,6 +110,13 @@ export const MODULE_PERMISSIONS = [
     description: 'Listado de asignaturas asignadas al docente'
   },
   {
+    id: 'teacher:availability',
+    label: 'Mi Disponibilidad',
+    category: 'Docencia',
+    role: 'teacher',
+    description: 'Configuración de días y horarios disponibles por período académico'
+  },
+  {
     id: 'teacher:students',
     label: 'Estudiantes Inscritos',
     category: 'Docencia',

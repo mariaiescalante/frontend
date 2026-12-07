@@ -1,25 +1,19 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, useCallback } from 'react';
 import {
   CheckCircle2,
-  CircleX,
   Eye,
   ClipboardList,
   UserPlus,
   Search,
   Trash2,
   GraduationCap,
-  Calendar,
   Clock,
   MapPin,
   BookOpen,
   AlertTriangle,
   Check,
-  X,
   Plus,
-  Sparkles,
-  Users,
-  Layers,
-  ChevronRight
+  Sparkles
 } from 'lucide-react';
 import {
   AdminPageShell,
@@ -165,8 +159,8 @@ export default function EnrollmentsManagement() {
     init();
   }, []);
 
-  // Función para recargar la lista de inscripciones
-  const loadRegistrations = async () => {
+  // Función para recargar la lista de inscripciones bajo demanda (tras crear/retirar)
+  const loadRegistrations = useCallback(async () => {
     if (!selectedPeriod) return;
     try {
       setLoading(true);
@@ -191,11 +185,42 @@ export default function EnrollmentsManagement() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [currentPage, selectedPeriod]);
 
   // 2. Cargar inscripciones cuando cambia página o período seleccionado
   useEffect(() => {
-    loadRegistrations();
+    if (!selectedPeriod) return undefined;
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const params = new URLSearchParams({
+          page: currentPage,
+          limit: 10,
+        });
+        params.set('id_period', selectedPeriod);
+        const regRes = await api.get(`/registrations?${params.toString()}`);
+        if (cancelled) return;
+        if (regRes?.data && regRes?.meta) {
+          setAllRegistrations(regRes.data);
+          setTotalPages(regRes.meta.totalPages);
+          setTotalItems(regRes.meta.totalItems);
+        } else {
+          const list = Array.isArray(regRes?.data) ? regRes.data : (Array.isArray(regRes) ? regRes : []);
+          setAllRegistrations(list);
+          setTotalPages(1);
+          setTotalItems(list.length);
+        }
+      } catch (err) {
+        if (!cancelled) console.error('Error cargando inscripciones:', err);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [currentPage, selectedPeriod]);
 
   // Cargar estudiantes y secciones cuando se abre el modal de inscripción
@@ -947,14 +972,14 @@ export default function EnrollmentsManagement() {
             </div>
 
             {selectedStudent && selectedStudent.Career?.academic_regime && enrollPeriodObj?.period_type &&
-             selectedStudent.Career.academic_regime.toLowerCase() !== enrollPeriodObj.period_type.toLowerCase() && (
-              <div style={{ background: '#fffbeb', border: '1px solid #fef3c7', padding: '8px 12px', borderRadius: '8px', color: '#92400e', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '12px' }}>
-                <AlertTriangle size={15} style={{ flexShrink: 0 }} />
-                <span>
-                  Atención: La carrera del estudiante es de régimen <strong>{selectedStudent.Career.academic_regime}</strong>, pero el período seleccionado es <strong>{enrollPeriodObj.period_type}</strong>.
-                </span>
-              </div>
-            )}
+              selectedStudent.Career.academic_regime.toLowerCase() !== enrollPeriodObj.period_type.toLowerCase() && (
+                <div style={{ background: '#fffbeb', border: '1px solid #fef3c7', padding: '8px 12px', borderRadius: '8px', color: '#92400e', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '12px' }}>
+                  <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+                  <span>
+                    Atención: La carrera del estudiante es de régimen <strong>{selectedStudent.Career.academic_regime}</strong>, pero el período seleccionado es <strong>{enrollPeriodObj.period_type}</strong>.
+                  </span>
+                </div>
+              )}
 
             {!selectedStudent ? (
               <div>
@@ -1130,15 +1155,17 @@ export default function EnrollmentsManagement() {
                     const maxQuota = sec.quota_max || 30;
                     const isFull = occupied >= maxQuota;
 
+                    const hasTeacher = Boolean(sec.id_teacher || sec.Teacher?.id_teacher || sec.Teacher?.User);
+                    const isUnavailable = isAlreadyEnrolled || isSubjectAlreadyEnrolled || !hasTeacher;
                     const teacherName = sec.Teacher?.User
                       ? `Prof. ${sec.Teacher.User.first_name} ${sec.Teacher.User.first_lastname}`
-                      : 'Profesor por asignar';
+                      : 'Sin docente asignado';
 
                     return (
                       <div
                         key={sec.id_section}
                         onClick={() => {
-                          if (!isAlreadyEnrolled && !isSubjectAlreadyEnrolled) {
+                          if (!isUnavailable) {
                             handleToggleSection(sec);
                           }
                         }}
@@ -1150,8 +1177,8 @@ export default function EnrollmentsManagement() {
                           display: 'flex',
                           flexDirection: 'column',
                           gap: '8px',
-                          cursor: (isAlreadyEnrolled || isSubjectAlreadyEnrolled) ? 'not-allowed' : 'pointer',
-                          opacity: (isAlreadyEnrolled || isSubjectAlreadyEnrolled) ? 0.65 : 1,
+                          cursor: isUnavailable ? 'not-allowed' : 'pointer',
+                          opacity: isUnavailable ? 0.65 : 1,
                           transition: 'all 0.15s ease'
                         }}
                       >
@@ -1161,9 +1188,9 @@ export default function EnrollmentsManagement() {
                             <input
                               type="checkbox"
                               checked={isSelected || isAlreadyEnrolled}
-                              disabled={isAlreadyEnrolled || isSubjectAlreadyEnrolled}
-                              onChange={() => {}}
-                              style={{ width: '17px', height: '17px', marginTop: '2px', cursor: 'pointer', flexShrink: 0 }}
+                              disabled={isUnavailable}
+                              onChange={() => { }}
+                              style={{ width: '17px', height: '17px', marginTop: '2px', cursor: isUnavailable ? 'not-allowed' : 'pointer', flexShrink: 0 }}
                             />
 
                             <div style={{ minWidth: 0, flex: 1 }}>
@@ -1179,6 +1206,9 @@ export default function EnrollmentsManagement() {
                                 )}
                                 {isSubjectAlreadyEnrolled && (
                                   <StatusBadge tone="warning">Otra sección inscrita</StatusBadge>
+                                )}
+                                {!isAlreadyEnrolled && !hasTeacher && (
+                                  <StatusBadge tone="danger">Sin docente</StatusBadge>
                                 )}
                               </div>
                             </div>

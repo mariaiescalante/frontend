@@ -37,10 +37,14 @@ api.interceptors.response.use(
         .join(', ');
     }
 
+    const apiMessage = data?.message || detailMessage || null;
     const parsed = parseApiError(error);
     const message = parsed?.message || apiMessage || error.message || 'Error de comunicación';
 
-    if (status === 401) {
+    const requestUrl = String(error.config?.url || '');
+    const isAuthAttempt = requestUrl.includes('/auth/login');
+
+    if (status === 401 && !isAuthAttempt) {
       localStorage.removeItem(TOKEN_KEY);
       window.dispatchEvent(new Event('auth:unauthorized'));
     }

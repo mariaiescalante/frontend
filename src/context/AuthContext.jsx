@@ -99,7 +99,7 @@ export function AuthProvider({ children }) {
       setLoading(false);
       return userData;
     } catch (err) {
-      setError(err.message || 'Credenciales inválidas');
+      setError(err?.data?.message || err?.message || 'Credenciales inválidas');
       setLoading(false);
       throw err;
     }

@@ -1,9 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
   Menu,
   CheckCheck,
+  Trash2,
+  X,
   User,
   KeyRound,
   LogOut,
@@ -30,8 +32,27 @@ export default function Navbar({ onMenuClick }) {
   const navigate = useNavigate();
   const { user, setUser, refreshProfile, logout, isAdmin, isStudent, isTeacher, isControlEstudios, isGestionAcademica } = useAuth();
   const [activePeriod, setActivePeriod] = useState('...');
-  const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications();
+  const { notifications, unreadCount, markAsRead, markAllAsRead, removeNotification, clearNotifications } = useNotifications();
   const [showNotifications, setShowNotifications] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [clearingNotifs, setClearingNotifs] = useState(false);
+
+  const readNotifCount = notifications.length - unreadCount;
+
+  const handleClearNotifications = async ({ onlyRead = false } = {}) => {
+    if (clearingNotifs || notifications.length === 0) return;
+    if (!onlyRead && unreadCount > 0 && !confirmClearAll) {
+      setConfirmClearAll(true);
+      return;
+    }
+    try {
+      setClearingNotifs(true);
+      await clearNotifications({ onlyRead });
+      setConfirmClearAll(false);
+    } finally {
+      setClearingNotifs(false);
+    }
+  };
 
   // Estados del menú desplegable y modal de Perfil en el Header
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -76,6 +97,7 @@ export default function Navbar({ onMenuClick }) {
       }
       if (notifDropdownRef.current && !notifDropdownRef.current.contains(event.target)) {
         setShowNotifications(false);
+        setConfirmClearAll(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -283,7 +305,10 @@ export default function Navbar({ onMenuClick }) {
             className="sgums-navbar-notif" 
             aria-label="Notificaciones"
             onClick={() => {
-              setShowNotifications(!showNotifications);
+              setShowNotifications((prev) => {
+                if (prev) setConfirmClearAll(false);
+                return !prev;
+              });
               setProfileMenuOpen(false);
             }}
             style={{
@@ -331,7 +356,7 @@ export default function Navbar({ onMenuClick }) {
               top: '100%',
               right: '0',
               marginTop: '10px',
-              width: '320px',
+              width: 'min(340px, calc(100vw - 24px))',
               backgroundColor: '#fff',
               borderRadius: '14px',
               boxShadow: '0 14px 35px rgba(15, 23, 42, 0.14)',
@@ -339,12 +364,13 @@ export default function Navbar({ onMenuClick }) {
               zIndex: 80,
               overflow: 'hidden'
             }}>
-              <div style={{ padding: '12px 16px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ padding: '12px 16px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                 <h3 style={{ margin: 0, fontSize: '0.95rem', fontWeight: '700', color: '#0f172a' }}>Notificaciones</h3>
                 {unreadCount > 0 && (
-                  <button 
+                  <button
+                    type="button"
                     onClick={markAllAsRead}
-                    style={{ background: 'none', border: 'none', color: '#2563eb', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                    style={{ background: 'none', border: 'none', color: '#2563eb', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', padding: 0 }}
                   >
                     <CheckCheck size={14} /> Marcar todas
                   </button>
@@ -352,15 +378,15 @@ export default function Navbar({ onMenuClick }) {
               </div>
               <div style={{ maxHeight: '300px', overflowY: 'auto' }}>
                 {notifications.length === 0 ? (
-                  <div style={{ padding: '20px', textAlign: 'center', color: '#64748b', fontSize: '0.88rem' }}>
+                  <div style={{ padding: '24px 20px', textAlign: 'center', color: '#64748b', fontSize: '0.88rem' }}>
                     No tienes notificaciones
                   </div>
                 ) : (
-                  notifications.map(notif => (
-                    <div 
+                  notifications.map((notif) => (
+                    <div
                       key={notif.id_notification}
-                      style={{ 
-                        padding: '12px 16px', 
+                      style={{
+                        padding: '12px 14px 12px 16px',
                         borderBottom: '1px solid #f1f5f9',
                         backgroundColor: notif.is_read ? '#fff' : '#f0f9ff',
                         cursor: 'pointer',
@@ -370,9 +396,37 @@ export default function Navbar({ onMenuClick }) {
                         if (!notif.is_read) markAsRead(notif.id_notification);
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                        <strong style={{ fontSize: '0.88rem', color: '#0f172a' }}>{notif.title}</strong>
-                        {!notif.is_read && <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#3b82f6', flexShrink: 0 }}></span>}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px', marginBottom: '4px' }}>
+                        <strong style={{ fontSize: '0.88rem', color: '#0f172a', lineHeight: 1.3 }}>{notif.title}</strong>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                          {!notif.is_read && (
+                            <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#3b82f6', flexShrink: 0 }} />
+                          )}
+                          <button
+                            type="button"
+                            aria-label="Eliminar notificación"
+                            title="Eliminar notificación"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeNotification(notif.id_notification);
+                            }}
+                            style={{
+                              width: '22px',
+                              height: '22px',
+                              borderRadius: '6px',
+                              border: 'none',
+                              background: 'transparent',
+                              color: '#94a3b8',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              padding: 0
+                            }}
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
                       </div>
                       <p style={{ margin: 0, fontSize: '0.82rem', color: '#475569', lineHeight: '1.4' }}>{notif.message}</p>
                       <small style={{ color: '#94a3b8', fontSize: '0.73rem', marginTop: '6px', display: 'block' }}>
@@ -382,6 +436,105 @@ export default function Navbar({ onMenuClick }) {
                   ))
                 )}
               </div>
+
+              {notifications.length > 0 && (
+                <div
+                  style={{
+                    padding: '10px 14px',
+                    borderTop: '1px solid #e2e8f0',
+                    backgroundColor: '#f8fafc',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: confirmClearAll || (readNotifCount > 0 && unreadCount > 0) ? 'space-between' : 'flex-end',
+                    gap: '8px',
+                    flexWrap: 'wrap'
+                  }}
+                >
+                  {confirmClearAll ? (
+                    <>
+                      <span style={{ fontSize: '0.76rem', fontWeight: 600, color: '#991b1b' }}>
+                        ¿Limpiar también las no leídas?
+                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <button
+                          type="button"
+                          disabled={clearingNotifs}
+                          onClick={() => setConfirmClearAll(false)}
+                          style={{
+                            border: '1px solid #cbd5e1',
+                            background: '#ffffff',
+                            color: '#475569',
+                            borderRadius: '8px',
+                            padding: '4px 9px',
+                            fontSize: '0.75rem',
+                            fontWeight: 600,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={clearingNotifs}
+                          onClick={() => handleClearNotifications({ onlyRead: false })}
+                          style={{
+                            border: '1px solid #dc2626',
+                            background: '#dc2626',
+                            color: '#ffffff',
+                            borderRadius: '8px',
+                            padding: '4px 10px',
+                            fontSize: '0.75rem',
+                            fontWeight: 700,
+                            cursor: clearingNotifs ? 'wait' : 'pointer'
+                          }}
+                        >
+                          {clearingNotifs ? 'Limpiando...' : 'Sí, limpiar todo'}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      {readNotifCount > 0 && unreadCount > 0 && (
+                        <button
+                          type="button"
+                          disabled={clearingNotifs}
+                          onClick={() => handleClearNotifications({ onlyRead: true })}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: '#475569',
+                            fontSize: '0.77rem',
+                            fontWeight: 600,
+                            cursor: clearingNotifs ? 'wait' : 'pointer',
+                            padding: '2px 4px'
+                          }}
+                        >
+                          Limpiar leídas ({readNotifCount})
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={clearingNotifs}
+                        onClick={() => handleClearNotifications({ onlyRead: false })}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: '#dc2626',
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          cursor: clearingNotifs ? 'wait' : 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          padding: '2px 4px'
+                        }}
+                      >
+                        <Trash2 size={13} /> {clearingNotifs ? 'Limpiando...' : 'Limpiar todo'}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -399,6 +552,7 @@ export default function Navbar({ onMenuClick }) {
               onClick={() => {
                 setProfileMenuOpen((prev) => !prev);
                 setShowNotifications(false);
+                setConfirmClearAll(false);
               }}
               title="Ver opciones de mi perfil"
               style={{

@@ -148,6 +148,7 @@ export function sanitizeEmail(value = '', maxLength = LIMITS.EMAIL_MAX) {
  * Si el usuario borra el campo temporalmente mientras escribe, permite cadena vacía ''.
  */
 export function sanitizeIntRange(value = '', min = 1, max = 100) {
+  void min;
   const digits = String(value).replace(/\D/g, '');
   if (digits === '') return '';
   const num = parseInt(digits, 10);
@@ -508,4 +509,82 @@ export function hasScheduleOverlap(scheduleA, scheduleB) {
   if (!hasCommonDay) return false;
 
   return pA.start < pB.end && pA.end > pB.start;
+}
+
+function mergeMinuteIntervals(intervals = []) {
+  if (!Array.isArray(intervals) || intervals.length === 0) return [];
+  const sorted = [...intervals]
+    .filter((iv) => Number.isFinite(iv.start) && Number.isFinite(iv.end) && iv.end > iv.start)
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+
+  const merged = [];
+  sorted.forEach((iv) => {
+    const last = merged[merged.length - 1];
+    if (last && iv.start <= last.end) {
+      last.end = Math.max(last.end, iv.end);
+    } else {
+      merged.push({ start: iv.start, end: iv.end });
+    }
+  });
+  return merged;
+}
+
+/**
+ * Evalúa si un horario de sección está cubierto completamente por la disponibilidad
+ * registrada de un docente para el período.
+ * Si el docente no tiene bloques registrados (availabilityBlocks vacío):
+ * retorna { hasAvailability: false, covered: true, uncoveredDays: [] }.
+ */
+export function isScheduleWithinAvailability(scheduleStr, availabilityBlocks = []) {
+  if (!Array.isArray(availabilityBlocks) || availabilityBlocks.length === 0) {
+    return { hasAvailability: false, covered: true, uncoveredDays: [] };
+  }
+
+  const parsed = parseSchedule(scheduleStr);
+  if (!parsed || parsed.end <= parsed.start) {
+    return { hasAvailability: true, covered: true, uncoveredDays: [] };
+  }
+
+  const byDay = new Map();
+  availabilityBlocks.forEach((blk) => {
+    const day = normalizeDay(blk.day_of_week || blk.day || '');
+    const start = timeStringToMinutes(blk.start_time || blk.start || '');
+    const end = timeStringToMinutes(blk.end_time || blk.end || '');
+    if (!day || start === null || end === null || end <= start) return;
+    if (!byDay.has(day)) byDay.set(day, []);
+    byDay.get(day).push({ start, end });
+  });
+
+  if (byDay.size === 0) {
+    return { hasAvailability: false, covered: true, uncoveredDays: [] };
+  }
+
+  const uncoveredDays = [];
+  parsed.days.forEach((day) => {
+    const merged = mergeMinuteIntervals(byDay.get(day) || []);
+    const isCovered = merged.some((iv) => iv.start <= parsed.start && iv.end >= parsed.end);
+    if (!isCovered) {
+      uncoveredDays.push(day);
+    }
+  });
+
+  return {
+    hasAvailability: true,
+    covered: uncoveredDays.length === 0,
+    uncoveredDays
+  };
+}
+
+/**
+ * Formatea una hora "HH:MM" (24h) a formato legible corto "8a" / "08:00 AM".
+ */
+export function formatAvailabilityTime(timeStr = '', compact = false) {
+  const mins = timeStringToMinutes(timeStr);
+  if (mins === null) return timeStr;
+  const h24 = Math.floor(mins / 60);
+  const m = mins % 60;
+  const suffix = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  if (compact && m === 0) return `${h12}${suffix === 'AM' ? 'a' : 'p'}`;
+  return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${suffix}`;
 }

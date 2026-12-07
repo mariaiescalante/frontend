@@ -1,5 +1,5 @@
-import React, { useMemo, useState, useEffect } from 'react';
-import { Award, FilePenLine, ShieldCheck, Save, Search, RotateCcw, ChevronDown, BookOpen } from 'lucide-react';
+import { useMemo, useState, useEffect, useRef } from 'react';
+import { Award, FilePenLine, ShieldCheck, Save, Search, RotateCcw, ChevronDown, BookOpen, CheckCircle2, XCircle, AlertTriangle, Unlock } from 'lucide-react';
 import { AdminPageShell, ActionButton, SectionCard, StatusBadge, CustomSelect, ConfirmDialog, fieldStyle } from './AdminPageShell';
 import api from '../../../services/api';
 import { sanitizeGradeInput } from '../../../utils/validation';
@@ -23,6 +23,40 @@ export default function GradesControl() {
   const [allRegistrations, setAllRegistrations] = useState([]);
   const [allUsers, setAllUsers] = useState([]);
   const [confirmClose, setConfirmClose] = useState(false);
+  const [confirmReopen, setConfirmReopen] = useState(false);
+  const [confirmClosedEdit, setConfirmClosedEdit] = useState({
+    open: false,
+    rows: [],
+    successMsg: '',
+    studentKey: null
+  });
+  const [notification, setNotification] = useState({ show: false, type: '', message: '' });
+  const notifTimerRef = useRef(null);
+
+  const closeNotification = () => {
+    if (notifTimerRef.current) {
+      clearTimeout(notifTimerRef.current);
+      notifTimerRef.current = null;
+    }
+    setNotification({ show: false, type: '', message: '' });
+  };
+
+  const showNotification = (type, message) => {
+    if (notifTimerRef.current) {
+      clearTimeout(notifTimerRef.current);
+    }
+    setNotification({ show: true, type, message });
+    notifTimerRef.current = setTimeout(() => {
+      setNotification({ show: false, type: '', message: '' });
+      notifTimerRef.current = null;
+    }, 3500);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (notifTimerRef.current) clearTimeout(notifTimerRef.current);
+    };
+  }, []);
 
   // Cargar períodos, carreras, inscripciones, detalles y usuarios al montar
   useEffect(() => {
@@ -86,34 +120,30 @@ export default function GradesControl() {
     });
   }, [careers, allSections, selectedPeriodObj]);
 
-  // Resetear carrera si ya no aplica al cambiar período
-  useEffect(() => {
-    if (selectedCareer === 'all') return;
+  // Carrera efectiva válida dentro del período actual
+  const effectiveCareer = useMemo(() => {
+    if (selectedCareer === 'all') return 'all';
     const stillExists = availableCareers.some((c) => String(c.id_career) === String(selectedCareer));
-    if (!stillExists) {
-      setSelectedCareer('all');
-    }
+    return stillExists ? selectedCareer : 'all';
   }, [availableCareers, selectedCareer]);
 
   // Secciones filtradas por carrera
   const filteredSections = useMemo(() => {
-    if (selectedCareer === 'all') return allSections;
-    return allSections.filter((s) => String(s.id_career) === String(selectedCareer));
-  }, [allSections, selectedCareer]);
+    if (effectiveCareer === 'all') return allSections;
+    return allSections.filter((s) => String(s.id_career) === String(effectiveCareer));
+  }, [allSections, effectiveCareer]);
 
-  // Mantener sección válida al cambiar carrera o período
-  useEffect(() => {
-    if (sectionId === 'all') return;
+  // Sección efectiva válida dentro de las secciones filtradas
+  const effectiveSectionId = useMemo(() => {
+    if (sectionId === 'all') return 'all';
     const currentStillValid = filteredSections.some((s) => String(s.id_section) === String(sectionId));
-    if (!currentStillValid) {
-      setSectionId('all');
-    }
+    return currentStillValid ? sectionId : 'all';
   }, [filteredSections, sectionId]);
 
   const selectedSection = useMemo(() => {
-    if (sectionId === 'all') return null;
-    return filteredSections.find((s) => String(s.id_section) === String(sectionId)) || null;
-  }, [filteredSections, sectionId]);
+    if (effectiveSectionId === 'all') return null;
+    return filteredSections.find((s) => String(s.id_section) === String(effectiveSectionId)) || null;
+  }, [filteredSections, effectiveSectionId]);
 
   // Construir filas de notas para las secciones filtradas (una sección específica o todas las filtradas por período/carrera)
   const scopedGrades = useMemo(() => {
@@ -176,11 +206,21 @@ export default function GradesControl() {
     });
   }, [selectedSection, filteredSections, allDetails, allRegistrations, allUsers, selectedPeriodObj]);
 
-  const [grades, setGrades] = useState([]);
+  const [gradeEdits, setGradeEdits] = useState({});
 
-  useEffect(() => {
-    setGrades(scopedGrades);
-  }, [scopedGrades]);
+  const grades = useMemo(() => {
+    return scopedGrades.map((row) => {
+      const edit = gradeEdits[row.id];
+      if (!edit) return { ...row, hasPendingEdit: false };
+      const merged = { ...row, ...edit, hasPendingEdit: true };
+      const n1 = Number(merged.c1) || 0;
+      const n2 = Number(merged.c2) || 0;
+      const n3 = Number(merged.c3) || 0;
+      const n4 = Number(merged.c4) || 0;
+      merged.final = (n1 + n2 + n3 + n4) / 4;
+      return merged;
+    });
+  }, [scopedGrades, gradeEdits]);
 
   // Lista única de estudiantes disponibles en el alcance actual (período + carrera + sección)
   const studentOptions = useMemo(() => {
@@ -197,20 +237,18 @@ export default function GradesControl() {
     return [{ value: 'all', label: `Todos los estudiantes (${sorted.length})` }, ...sorted];
   }, [grades]);
 
-  // Resetear estudiante seleccionado si deja de estar en el alcance
-  useEffect(() => {
-    if (selectedStudentId === 'all') return;
+  // Estudiante efectivo válido dentro del alcance actual
+  const effectiveStudentId = useMemo(() => {
+    if (selectedStudentId === 'all') return 'all';
     const exists = studentOptions.some((opt) => opt.value === selectedStudentId);
-    if (!exists) {
-      setSelectedStudentId('all');
-    }
+    return exists ? selectedStudentId : 'all';
   }, [studentOptions, selectedStudentId]);
 
   // Filtrado final por estudiante, buscador rápido y estado de nota
   const visibleGrades = useMemo(() => {
     const normalizedQuery = studentQuery.trim().toLowerCase();
     return grades.filter((row) => {
-      if (selectedStudentId !== 'all' && row.studentKey !== selectedStudentId) {
+      if (effectiveStudentId !== 'all' && row.studentKey !== effectiveStudentId) {
         return false;
       }
       if (statusFilter === 'approved' && Number(row.final) < 9.5) {
@@ -225,7 +263,7 @@ export default function GradesControl() {
       }
       return true;
     });
-  }, [grades, selectedStudentId, statusFilter, studentQuery]);
+  }, [grades, effectiveStudentId, statusFilter, studentQuery]);
 
   const isPeriodActive = selectedPeriodObj?.period_status === 'Activo';
   const isSelectedSectionClosed =
@@ -234,8 +272,13 @@ export default function GradesControl() {
     grades.every((g) => g.isClosed);
 
   const editableVisibleGrades = useMemo(
-    () => visibleGrades.filter((row) => !row.isClosed),
-    [visibleGrades]
+    () => (isPeriodActive ? visibleGrades : []),
+    [visibleGrades, isPeriodActive]
+  );
+
+  const modifiedVisibleGrades = useMemo(
+    () => editableVisibleGrades.filter((row) => row.hasPendingEdit),
+    [editableVisibleGrades]
   );
 
   // Agrupar calificaciones visibles por estudiante (1 sola fila colapsable por estudiante)
@@ -265,7 +308,8 @@ export default function GradesControl() {
         const avg = sortedSubjects.length > 0 ? totalFinal / sortedSubjects.length : 0;
         const approvedCount = sortedSubjects.filter((s) => Number(s.final) >= 9.5).length;
         const riskCount = sortedSubjects.length - approvedCount;
-        const editableCount = sortedSubjects.filter((s) => !s.isClosed).length;
+        const pendingCount = sortedSubjects.filter((s) => s.hasPendingEdit).length;
+        const closedCount = sortedSubjects.filter((s) => s.isClosed).length;
         const initials = group.name
           .split(/\s+/)
           .filter(Boolean)
@@ -280,19 +324,12 @@ export default function GradesControl() {
           avg,
           approvedCount,
           riskCount,
-          editableCount,
-          allClosed: editableCount === 0
+          pendingCount,
+          closedCount
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name, 'es'));
   }, [visibleGrades]);
-
-  // Si el usuario eligió un estudiante puntual en el selector, desplegarlo automáticamente
-  useEffect(() => {
-    if (selectedStudentId !== 'all') {
-      setExpandedStudents((prev) => ({ ...prev, [selectedStudentId]: true }));
-    }
-  }, [selectedStudentId]);
 
   const toggleStudentAccordion = (studentKey) => {
     setExpandedStudents((prev) => ({
@@ -318,9 +355,9 @@ export default function GradesControl() {
   };
 
   const hasActiveFilters =
-    selectedCareer !== 'all' ||
-    sectionId !== 'all' ||
-    selectedStudentId !== 'all' ||
+    effectiveCareer !== 'all' ||
+    effectiveSectionId !== 'all' ||
+    effectiveStudentId !== 'all' ||
     statusFilter !== 'all' ||
     studentQuery.trim() !== '';
 
@@ -334,24 +371,18 @@ export default function GradesControl() {
 
   const updateGrade = (detailId, index, value) => {
     if (!isPeriodActive) return;
+    const row = scopedGrades.find((item) => item.id === detailId);
+    if (!row) return;
     const sanitized = sanitizeGradeInput(value);
-    setGrades((currentGrades) =>
-      currentGrades.map((student) => {
-        if (student.id !== detailId || student.isClosed) return student;
-        const mapped = { ...student };
-        if (index === 0) mapped.c1 = sanitized;
-        if (index === 1) mapped.c2 = sanitized;
-        if (index === 2) mapped.c3 = sanitized;
-        if (index === 3) mapped.c4 = sanitized;
-
-        const n1 = Number(mapped.c1) || 0;
-        const n2 = Number(mapped.c2) || 0;
-        const n3 = Number(mapped.c3) || 0;
-        const n4 = Number(mapped.c4) || 0;
-        mapped.final = (n1 + n2 + n3 + n4) / 4;
-        return mapped;
-      })
-    );
+    const fieldKey = ['c1', 'c2', 'c3', 'c4'][index];
+    if (!fieldKey) return;
+    setGradeEdits((prev) => ({
+      ...prev,
+      [detailId]: {
+        ...(prev[detailId] || {}),
+        [fieldKey]: sanitized
+      }
+    }));
   };
 
   const persistGradeRows = async (rowsToSave, successMsg) => {
@@ -375,51 +406,104 @@ export default function GradesControl() {
         });
       })
     );
-    alert(successMsg);
+    const savedIds = new Set(rowsToSave.map((r) => r.id));
+    setGradeEdits((prev) => {
+      const next = { ...prev };
+      savedIds.forEach((id) => delete next[id]);
+      return next;
+    });
     const detRes = await api.get('/registration-details');
     setAllDetails(Array.isArray(detRes) ? detRes : (detRes?.data || []));
+    showNotification('success', successMsg);
+  };
+
+  const runSaveWithScope = async (rowsToSave, successMsg, studentKey = null) => {
+    try {
+      if (studentKey) {
+        setSavingStudentKey(studentKey);
+      } else {
+        setIsSaving(true);
+      }
+      await persistGradeRows(rowsToSave, successMsg);
+    } catch (err) {
+      console.error(err);
+      showNotification(
+        'error',
+        err?.data?.message || err?.message || 'Error al guardar las calificaciones.'
+      );
+    } finally {
+      if (studentKey) {
+        setSavingStudentKey(null);
+      } else {
+        setIsSaving(false);
+      }
+    }
   };
 
   const handleSaveStudentGrades = async (studentGroup) => {
-    const editableRows = studentGroup.subjects.filter((r) => !r.isClosed);
-    if (!isPeriodActive || editableRows.length === 0) return;
-    try {
-      setSavingStudentKey(studentGroup.studentKey);
-      await persistGradeRows(
-        editableRows,
-        `Notas de ${studentGroup.name} actualizadas correctamente.`
-      );
-    } catch (err) {
-      console.error(err);
-      alert(err?.data?.message || err?.message || 'Error al guardar notas del estudiante.');
-    } finally {
-      setSavingStudentKey(null);
+    if (!isPeriodActive) return;
+    const editedRows = studentGroup.subjects.filter((r) => r.hasPendingEdit);
+    if (editedRows.length === 0) {
+      showNotification('warning', `No hay cambios pendientes por guardar para ${studentGroup.name}.`);
+      return;
     }
+
+    const touchesClosed = editedRows.some((r) => r.isClosed);
+    const successMsg = touchesClosed
+      ? `Corrección administrativa guardada para ${studentGroup.name}.`
+      : `Notas de ${studentGroup.name} actualizadas correctamente.`;
+
+    if (touchesClosed) {
+      setConfirmClosedEdit({
+        open: true,
+        rows: editedRows,
+        successMsg,
+        studentKey: studentGroup.studentKey
+      });
+      return;
+    }
+
+    await runSaveWithScope(editedRows, successMsg, studentGroup.studentKey);
   };
 
   const handleSaveGrades = async () => {
-    if (!isPeriodActive || editableVisibleGrades.length === 0) return;
-    try {
-      setIsSaving(true);
-      await persistGradeRows(
-        editableVisibleGrades,
-        'Notas actualizadas correctamente en la base de datos.'
-      );
-    } catch (err) {
-      console.error(err);
-      alert(err?.data?.message || err?.message || 'Error al guardar notas.');
-    } finally {
-      setIsSaving(false);
+    if (!isPeriodActive) return;
+    if (modifiedVisibleGrades.length === 0) {
+      showNotification('warning', 'No hay cambios pendientes por guardar en pantalla.');
+      return;
     }
+
+    const touchesClosed = modifiedVisibleGrades.some((r) => r.isClosed);
+    const successMsg = touchesClosed
+      ? 'Correcciones administrativas guardadas correctamente en la base de datos.'
+      : 'Notas actualizadas correctamente en la base de datos.';
+
+    if (touchesClosed) {
+      setConfirmClosedEdit({
+        open: true,
+        rows: modifiedVisibleGrades,
+        successMsg,
+        studentKey: null
+      });
+      return;
+    }
+
+    await runSaveWithScope(modifiedVisibleGrades, successMsg, null);
+  };
+
+  const executeConfirmedClosedEdit = async () => {
+    const { rows, successMsg, studentKey } = confirmClosedEdit;
+    setConfirmClosedEdit({ open: false, rows: [], successMsg: '', studentKey: null });
+    await runSaveWithScope(rows, successMsg, studentKey);
   };
 
   const handleCloseActa = async () => {
     if (!selectedSection) {
-      alert('Selecciona una sección específica para cerrar su acta.');
+      showNotification('warning', 'Selecciona una sección específica para cerrar su acta.');
       return;
     }
     if (grades.length === 0) {
-      alert('No hay estudiantes inscritos en esta sección.');
+      showNotification('warning', 'No hay estudiantes inscritos en esta sección.');
       return;
     }
     setConfirmClose(true);
@@ -435,12 +519,33 @@ export default function GradesControl() {
           api.put(`/registration-details/${r.id}`, { grade_status: 'Confirmada' })
         )
       );
-      alert('Acta cerrada exitosamente.');
       const detRes = await api.get('/registration-details');
       setAllDetails(Array.isArray(detRes) ? detRes : (detRes?.data || []));
+      showNotification('success', 'Acta cerrada exitosamente.');
     } catch (err) {
       console.error(err);
-      alert(err?.data?.message || err?.message || 'Error cerrando acta.');
+      showNotification('error', err?.data?.message || err?.message || 'Error cerrando acta.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const executeReopenActa = async () => {
+    setConfirmReopen(false);
+    if (!selectedSection) return;
+    try {
+      setIsSaving(true);
+      await Promise.all(
+        grades.map((r) =>
+          api.put(`/registration-details/${r.id}`, { grade_status: 'Cargando' })
+        )
+      );
+      const detRes = await api.get('/registration-details');
+      setAllDetails(Array.isArray(detRes) ? detRes : (detRes?.data || []));
+      showNotification('success', 'Acta reabierta exitosamente. El docente ya puede volver a cargar notas.');
+    } catch (err) {
+      console.error(err);
+      showNotification('error', err?.data?.message || err?.message || 'Error al reabrir el acta.');
     } finally {
       setIsSaving(false);
     }
@@ -481,9 +586,9 @@ export default function GradesControl() {
           value: selectedSection ? selectedSection.section_code : `${filteredSections.length} sec.`,
           hint: selectedSection
             ? `${selectedSection.Subject?.name_subject || ''} · ${selectedSection.Career?.name_career || ''}`
-            : selectedCareer === 'all'
+            : effectiveCareer === 'all'
               ? 'Todas las carreras del período'
-              : availableCareers.find((c) => String(c.id_career) === String(selectedCareer))?.name_career || 'Carrera seleccionada',
+              : availableCareers.find((c) => String(c.id_career) === String(effectiveCareer))?.name_career || 'Carrera seleccionada',
           icon: Award,
           tone: 'primary'
         },
@@ -536,7 +641,7 @@ export default function GradesControl() {
             <label className="form-group" style={{ marginBottom: 0 }}>
               <span className="form-label">Carrera</span>
               <CustomSelect
-                value={selectedCareer}
+                value={effectiveCareer}
                 onChange={(val) => {
                   setSelectedCareer(String(val));
                   setSectionId('all');
@@ -555,7 +660,7 @@ export default function GradesControl() {
             <label className="form-group" style={{ marginBottom: 0 }}>
               <span className="form-label">Sección / Materia</span>
               <CustomSelect
-                value={sectionId}
+                value={effectiveSectionId}
                 onChange={(val) => {
                   setSectionId(String(val));
                   setSelectedStudentId('all');
@@ -565,7 +670,7 @@ export default function GradesControl() {
                   ...filteredSections.map((sec) => ({
                     value: String(sec.id_section),
                     label:
-                      selectedCareer === 'all' && sec.Career?.name_career
+                      effectiveCareer === 'all' && sec.Career?.name_career
                         ? `${sec.section_code} - ${sec.Subject?.name_subject} (${sec.Career.name_career})`
                         : `${sec.section_code} - ${sec.Subject?.name_subject}`
                   }))
@@ -576,8 +681,14 @@ export default function GradesControl() {
             <label className="form-group" style={{ marginBottom: 0 }}>
               <span className="form-label">Estudiante</span>
               <CustomSelect
-                value={selectedStudentId}
-                onChange={(val) => setSelectedStudentId(String(val))}
+                value={effectiveStudentId}
+                onChange={(val) => {
+                  const next = String(val);
+                  setSelectedStudentId(next);
+                  if (next !== 'all') {
+                    setExpandedStudents((prev) => ({ ...prev, [next]: true }));
+                  }
+                }}
                 options={studentOptions}
               />
             </label>
@@ -618,12 +729,16 @@ export default function GradesControl() {
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
             {selectedSection ? (
-              <StatusBadge tone={isSelectedSectionClosed ? 'neutral' : 'success'}>
-                {isSelectedSectionClosed ? 'ACTA CERRADA (SOLO LECTURA)' : 'ACTA ABIERTA (EDICIÓN HABILITADA)'}
+              <StatusBadge tone={isSelectedSectionClosed ? (isPeriodActive ? 'warning' : 'neutral') : 'success'}>
+                {isSelectedSectionClosed
+                  ? (isPeriodActive
+                    ? 'ACTA CERRADA · CORRECCIÓN ADMIN HABILITADA'
+                    : 'ACTA CERRADA (SOLO LECTURA)')
+                  : 'ACTA ABIERTA (EDICIÓN HABILITADA)'}
               </StatusBadge>
             ) : (
               <StatusBadge tone="info">
-                VISTA MULTI-SECCIÓN · SELECCIONA UNA SECCIÓN PARA CERRAR ACTA
+                VISTA MULTI-SECCIÓN · SELECCIONA UNA SECCIÓN PARA CERRAR O REABRIR ACTA
               </StatusBadge>
             )}
             {!isPeriodActive && selectedPeriodObj && (
@@ -790,15 +905,15 @@ export default function GradesControl() {
                   {isExpanded && (
                     <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '12px', background: '#ffffff' }}>
                       {studentGroup.subjects.map((subjectRow) => {
-                        const rowReadOnly = subjectRow.isClosed || !isPeriodActive;
+                        const rowReadOnly = !isPeriodActive;
                         return (
                           <div
                             key={subjectRow.id}
                             style={{
-                              border: '1px solid #e2e8f0',
+                              border: subjectRow.hasPendingEdit ? '1.5px solid #3b82f6' : '1px solid #e2e8f0',
                               borderRadius: '14px',
                               padding: '14px',
-                              background: '#f8fafc',
+                              background: subjectRow.hasPendingEdit ? '#f8fbff' : '#f8fafc',
                               display: 'grid',
                               gap: '12px'
                             }}
@@ -811,7 +926,14 @@ export default function GradesControl() {
                                 </span>
                               </div>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                {subjectRow.isClosed && <StatusBadge tone="neutral">Acta cerrada</StatusBadge>}
+                                {subjectRow.hasPendingEdit && (
+                                  <StatusBadge tone="info">Sin guardar</StatusBadge>
+                                )}
+                                {subjectRow.isClosed && (
+                                  <StatusBadge tone={isPeriodActive ? 'warning' : 'neutral'}>
+                                    {isPeriodActive ? 'Acta cerrada · Corrección admin' : 'Acta cerrada'}
+                                  </StatusBadge>
+                                )}
                                 <StatusBadge tone={subjectRow.final >= 9.5 ? 'success' : subjectRow.final >= 6.5 ? 'warning' : 'danger'}>
                                   {subjectRow.final >= 9.5 ? 'Aprobado' : 'En riesgo'}
                                 </StatusBadge>
@@ -850,10 +972,15 @@ export default function GradesControl() {
                         <ActionButton
                           variant="primary"
                           loading={isSavingThisStudent}
-                          disabled={!isPeriodActive || studentGroup.allClosed || isSaving || Boolean(savingStudentKey)}
+                          disabled={!isPeriodActive || isSaving || Boolean(savingStudentKey)}
                           onClick={() => handleSaveStudentGrades(studentGroup)}
                         >
-                          <Save size={15} /> {isSavingThisStudent ? 'Guardando...' : 'Guardar notas de este estudiante'}
+                          <Save size={15} />{' '}
+                          {isSavingThisStudent
+                            ? 'Guardando...'
+                            : studentGroup.pendingCount > 0
+                              ? `Guardar cambios (${studentGroup.pendingCount})`
+                              : 'Guardar notas de este estudiante'}
                         </ActionButton>
                       </div>
                     </div>
@@ -867,29 +994,144 @@ export default function GradesControl() {
           <ActionButton
             variant="secondary"
             onClick={handleSaveGrades}
-            disabled={!isPeriodActive || isSaving || Boolean(savingStudentKey) || editableVisibleGrades.length === 0}
+            disabled={!isPeriodActive || isSaving || Boolean(savingStudentKey) || modifiedVisibleGrades.length === 0}
           >
-            <Save size={16} /> {isSaving ? 'Guardando...' : 'Guardar todas las notas visibles'}
+            <Save size={16} />{' '}
+            {isSaving
+              ? 'Guardando...'
+              : modifiedVisibleGrades.length > 0
+                ? `Guardar todos los cambios (${modifiedVisibleGrades.length})`
+                : 'Guardar todas las notas visibles'}
           </ActionButton>
-          <ActionButton
-            variant="accent"
-            onClick={handleCloseActa}
-            disabled={!selectedSection || isSelectedSectionClosed || !isPeriodActive || isSaving || Boolean(savingStudentKey) || grades.length === 0}
-            title={!selectedSection ? 'Selecciona una sección específica para cerrar su acta' : undefined}
-          >
-            Cerrar acta
-          </ActionButton>
+          {selectedSection && isSelectedSectionClosed ? (
+            <ActionButton
+              variant="secondary"
+              onClick={() => setConfirmReopen(true)}
+              disabled={!isPeriodActive || isSaving || Boolean(savingStudentKey)}
+            >
+              <Unlock size={16} /> Reabrir acta para docente
+            </ActionButton>
+          ) : (
+            <ActionButton
+              variant="accent"
+              onClick={handleCloseActa}
+              disabled={!selectedSection || isSelectedSectionClosed || !isPeriodActive || isSaving || Boolean(savingStudentKey) || grades.length === 0}
+              title={!selectedSection ? 'Selecciona una sección específica para cerrar su acta' : undefined}
+            >
+              Cerrar acta
+            </ActionButton>
+          )}
         </div>
       </SectionCard>
       <ConfirmDialog
         open={confirmClose}
         title="Cerrar acta"
-        message={`Al cerrar el acta de ${selectedSection?.Subject?.name_subject || 'esta sección'} (Sec. ${selectedSection?.section_code || ''}) se bloqueará la edición para docentes y administradores. ¿Deseas continuar?`}
+        message={`Al cerrar el acta de ${selectedSection?.Subject?.name_subject || 'esta sección'} (Sec. ${selectedSection?.section_code || ''}) se bloqueará la edición para el docente. Administración conservará permisos para corregir notas o reabrir el acta en caso de error. ¿Deseas continuar?`}
         confirmText="Cerrar acta"
         variant="accent"
         onConfirm={executeCloseActa}
         onCancel={() => setConfirmClose(false)}
       />
+      <ConfirmDialog
+        open={confirmReopen}
+        title="Reabrir acta"
+        message={`Se reabrirá el acta de ${selectedSection?.Subject?.name_subject || 'esta sección'} (Sec. ${selectedSection?.section_code || ''}) para que el docente pueda modificar nuevamente las calificaciones. Esta acción quedará registrada en auditoría. ¿Deseas continuar?`}
+        confirmText="Reabrir acta"
+        variant="primary"
+        onConfirm={executeReopenActa}
+        onCancel={() => setConfirmReopen(false)}
+      />
+      <ConfirmDialog
+        open={confirmClosedEdit.open}
+        title="Corrección en acta cerrada"
+        message={`Estás a punto de modificar ${confirmClosedEdit.rows.filter((r) => r.isClosed).length === 1 ? 'una calificación' : `${confirmClosedEdit.rows.filter((r) => r.isClosed).length} calificaciones`} en un acta que ya se encuentra cerrada. La corrección quedará registrada en el historial de auditoría. ¿Deseas guardar los cambios?`}
+        confirmText="Guardar corrección"
+        variant="accent"
+        onConfirm={executeConfirmedClosedEdit}
+        onCancel={() => setConfirmClosedEdit({ open: false, rows: [], successMsg: '', studentKey: null })}
+      />
+
+      <style>{`@keyframes notifPop { from { transform: scale(0.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }`}</style>
+      {notification.show && (
+        <div
+          onClick={closeNotification}
+          style={{
+            position: 'fixed', inset: 0, zIndex: 10050,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            background: 'rgba(15, 23, 42, 0.45)',
+            padding: '16px',
+            animation: 'notifPop 0.22s ease'
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 'min(370px, 100%)',
+              background: '#ffffff',
+              borderRadius: '24px',
+              padding: '38px 30px 30px',
+              textAlign: 'center',
+              boxShadow: '0 30px 80px rgba(15, 23, 42, 0.28)',
+              position: 'relative'
+            }}
+          >
+            <button
+              type="button"
+              aria-label="Cerrar"
+              onClick={closeNotification}
+              style={{
+                position: 'absolute', top: '14px', right: '14px', width: '34px', height: '34px',
+                borderRadius: '10px', border: '1px solid #e2e8f0', background: '#f8fafc',
+                color: '#475569', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                cursor: 'pointer', fontSize: '18px', fontWeight: 700
+              }}
+            >
+              &times;
+            </button>
+            <div style={{
+              width: '70px', height: '70px', borderRadius: '50%',
+              background: notification.type === 'success'
+                ? 'linear-gradient(135deg, #10b981, #059669)'
+                : notification.type === 'warning'
+                  ? 'linear-gradient(135deg, #f59e0b, #d97706)'
+                  : 'linear-gradient(135deg, #ef4444, #dc2626)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              margin: '0 auto 18px',
+              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.12)'
+            }}>
+              {notification.type === 'success' ? (
+                <CheckCircle2 size={34} color="#ffffff" strokeWidth={2.5} />
+              ) : notification.type === 'warning' ? (
+                <AlertTriangle size={34} color="#ffffff" strokeWidth={2.5} />
+              ) : (
+                <XCircle size={34} color="#ffffff" strokeWidth={2.5} />
+              )}
+            </div>
+            <h3 style={{
+              margin: '0 0 8px',
+              fontSize: '1.18rem',
+              fontWeight: 800,
+              color: notification.type === 'success'
+                ? '#065f46'
+                : notification.type === 'warning'
+                  ? '#92400e'
+                  : '#991b1b'
+            }}>
+              {notification.type === 'success'
+                ? 'Operación exitosa'
+                : notification.type === 'warning'
+                  ? 'Aviso'
+                  : 'Error'}
+            </h3>
+            <p style={{ margin: '0 0 22px', color: '#64748b', fontSize: '0.94rem', lineHeight: 1.5 }}>
+              {notification.message}
+            </p>
+            <ActionButton variant="accent" onClick={closeNotification}>
+              Aceptar
+            </ActionButton>
+          </div>
+        </div>
+      )}
     </AdminPageShell>
   );
 }

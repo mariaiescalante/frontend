@@ -230,13 +230,16 @@ export function parseApiError(error) {
 
   // 4. Sesión / Permisos (HTTP 401 / 403)
   if (status === 401 || status === 403) {
+    const specificMessage = typeof data?.message === 'string' && data.message.trim()
+      ? data.message.trim()
+      : null;
     return {
       type: 'auth',
       title: status === 401 ? 'Sesión no Autorizada' : 'Acceso Restringido',
-      message: status === 401
+      message: specificMessage || (status === 401
         ? 'Tu sesión ha expirado o las credenciales no son válidas.'
-        : 'No cuentas con los permisos administrativos necesarios para realizar esta acción.',
-      advice: 'Inicia sesión nuevamente para continuar.',
+        : 'No cuentas con los permisos administrativos necesarios para realizar esta acción.'),
+      advice: 'Verifica tus credenciales o inicia sesión nuevamente para continuar.',
       __isParsedError: true
     };
   }

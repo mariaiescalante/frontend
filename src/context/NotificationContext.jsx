@@ -3,10 +3,20 @@ import { io } from 'socket.io-client';
 import { http } from '../services/api';
 import useAuth from '../hooks/useAuth';
 
-const NotificationContext = createContext();
+const DEFAULT_NOTIFICATION_CONTEXT = {
+  notifications: [],
+  unreadCount: 0,
+  markAsRead: async () => {},
+  markAllAsRead: async () => {},
+  removeNotification: async () => {},
+  clearNotifications: async () => {},
+  fetchNotifications: async () => {},
+};
+
+const NotificationContext = createContext(DEFAULT_NOTIFICATION_CONTEXT);
 
 export const useNotifications = () => {
-  return useContext(NotificationContext);
+  return useContext(NotificationContext) || DEFAULT_NOTIFICATION_CONTEXT;
 };
 
 export const NotificationProvider = ({ children }) => {
@@ -18,8 +28,9 @@ export const NotificationProvider = ({ children }) => {
     if (!user) return;
     try {
       const data = await http.get('/notifications');
-      setNotifications(data);
-      const unread = data.filter((n) => !n.is_read).length;
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.data) ? data.data : []);
+      setNotifications(list);
+      const unread = list.filter((n) => !n.is_read).length;
       setUnreadCount(unread);
     } catch (error) {
       console.error('Error fetching notifications:', error);
@@ -90,9 +101,49 @@ export const NotificationProvider = ({ children }) => {
     }
   };
 
+  const removeNotification = async (id) => {
+    try {
+      await http.delete(`/notifications/${id}`);
+      setNotifications((prev) => {
+        const next = prev.filter((n) => n.id_notification !== id);
+        setUnreadCount(next.filter((n) => !n.is_read).length);
+        return next;
+      });
+    } catch (error) {
+      console.error('Error removing notification:', error);
+    }
+  };
+
+  const clearNotifications = async ({ onlyRead = false } = {}) => {
+    try {
+      const endpoint = onlyRead ? '/notifications?only_read=true' : '/notifications';
+      await http.delete(endpoint);
+      if (onlyRead) {
+        setNotifications((prev) => {
+          const next = prev.filter((n) => !n.is_read);
+          setUnreadCount(next.length);
+          return next;
+        });
+      } else {
+        setNotifications([]);
+        setUnreadCount(0);
+      }
+    } catch (error) {
+      console.error('Error clearing notifications:', error);
+    }
+  };
+
   return (
     <NotificationContext.Provider
-      value={{ notifications, unreadCount, markAsRead, markAllAsRead, fetchNotifications }}
+      value={{
+        notifications,
+        unreadCount,
+        markAsRead,
+        markAllAsRead,
+        removeNotification,
+        clearNotifications,
+        fetchNotifications
+      }}
     >
       {children}
     </NotificationContext.Provider>

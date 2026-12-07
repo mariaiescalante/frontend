@@ -1,16 +1,44 @@
-import React, { useMemo, useState, useEffect } from 'react';
-import { Download, Search, Users, Save, FileSpreadsheet, Printer, CheckCircle2, XCircle } from 'lucide-react';
-import { ActionButton, AdminPageShell, SectionCard, StatusBadge, CustomSelect } from '../admin/AdminPageShell';
+import { useMemo, useState, useEffect } from 'react';
+import {
+  Search,
+  Users,
+  Save,
+  FileSpreadsheet,
+  Printer,
+  CheckCircle2,
+  XCircle,
+  Edit3,
+  ChevronLeft,
+  ChevronRight,
+  Eye
+} from 'lucide-react';
+import {
+  ActionButton,
+  AdminPageShell,
+  SectionCard,
+  StatusBadge,
+  CustomSelect,
+  Modal
+} from '../admin/AdminPageShell';
 import api from '../../../services/api';
 import useAuth from '../../../hooks/useAuth';
 import { logoBase64 } from '../../../assets/logoConstant';
 import { LIMITS, sanitizeGradeInput, sanitizeTitleText } from '../../../utils/validation';
 
-const cuts = ['c1', 'c2', 'c3', 'c4'];
+const CUTS = ['c1', 'c2', 'c3', 'c4'];
+
+function formatStoredGrade(val) {
+  if (val === null || val === undefined || val === '') return '';
+  const num = Number(val);
+  if (!Number.isFinite(num) || num === 0) return '';
+  return Number.isInteger(num) ? String(num) : String(Number(num.toFixed(2)));
+}
 
 function computeAverage(grades) {
-  const values = cuts
-    .map((cut) => Number(grades[cut]))
+  const values = CUTS
+    .map((cut) => grades[cut])
+    .filter((raw) => raw !== '' && raw !== null && raw !== undefined)
+    .map((raw) => Number(raw))
     .filter((value) => Number.isFinite(value) && value >= 0);
 
   if (!values.length) return '--';
@@ -18,8 +46,29 @@ function computeAverage(grades) {
   return (total / values.length).toFixed(2);
 }
 
-function clampGrade(raw) {
-  return sanitizeGradeInput(raw);
+function computeStatusFromGrades(grades) {
+  const filled = CUTS.filter((cut) => grades[cut] !== '' && grades[cut] !== null && grades[cut] !== undefined);
+  if (filled.length === 0) return { label: 'Sin notas', tone: 'neutral', dbStatus: 'Cursando', numericAvg: 0 };
+  const sum = filled.reduce((acc, cut) => acc + (Number(grades[cut]) || 0), 0);
+  const avg = sum / filled.length;
+
+  if (filled.length === 4) {
+    if (avg >= 9.5) return { label: 'Aprobado', tone: 'success', dbStatus: 'Aprobado', numericAvg: avg };
+    return { label: 'Reprobado', tone: 'danger', dbStatus: 'Reprobado', numericAvg: avg };
+  }
+  return {
+    label: `${filled.length}/4 cortes`,
+    tone: avg >= 9.5 ? 'info' : 'warning',
+    dbStatus: 'Cursando',
+    numericAvg: avg
+  };
+}
+
+function getInitials(name = '') {
+  const parts = String(name).trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'ES';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
 export default function TeacherStudents() {
@@ -31,7 +80,7 @@ export default function TeacherStudents() {
 
   const showNotification = (type, message) => {
     setNotification({ show: true, type, message });
-    setTimeout(() => setNotification({ show: false, type: '', message: '' }), 4000);
+    setTimeout(() => setNotification({ show: false, type: '', message: '' }), 3500);
   };
 
   const [assignments, setAssignments] = useState([]);
@@ -41,24 +90,46 @@ export default function TeacherStudents() {
   const [periods, setPeriods] = useState([]);
   const [selectedPeriod, setSelectedPeriod] = useState('');
 
+  // Cascading selections (derived cleanly to avoid cascading useEffect setState)
+  const [careerChoice, setCareerChoice] = useState('');
+  const [subjectChoice, setSubjectChoice] = useState('');
+  const [sectionIdChoice, setSectionIdChoice] = useState('');
+
+  // Modal state for grading one student at a time
+  const [activeStudentId, setActiveStudentId] = useState(null);
+  const [modalDraft, setModalDraft] = useState(null);
+
   useEffect(() => {
-    async function loadPeriods() {
+    let cancelled = false;
+    (async () => {
       try {
         const perRes = await api.get('/periods');
-        const perList = Array.isArray(perRes.data) ? perRes.data : perRes;
+        if (cancelled) return;
+        const perList = Array.isArray(perRes.data) ? perRes.data : (Array.isArray(perRes) ? perRes : []);
         setPeriods(perList);
-        const active = perList.find(p => p.period_status === 'Activo') || perList[0];
-        setSelectedPeriod(String(active?.id_period || ''));
+        const active = perList.find((p) => p.period_status === 'Activo') || perList[0];
+        if (active) {
+          setSelectedPeriod(String(active.id_period));
+        } else {
+          setLoading(false);
+        }
       } catch (err) {
-        console.error(err);
+        if (!cancelled) {
+          console.error(err);
+          setLoading(false);
+        }
       }
-    }
-    loadPeriods();
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
-    async function loadData() {
-      if (!user?.id_teacher || !selectedPeriod) return;
+    if (!user?.id_teacher || !selectedPeriod) return undefined;
+    let cancelled = false;
+
+    (async () => {
       try {
         setLoading(true);
         const [secRes, detRes, regRes, userRes] = await Promise.all([
@@ -67,183 +138,233 @@ export default function TeacherStudents() {
           api.get('/registrations?limit=200'),
           api.get('/users?limit=200')
         ]);
-        
+        if (cancelled) return;
+
         const rawSec = Array.isArray(secRes) ? secRes : (secRes?.data || []);
-        const teacherSections = rawSec.filter(s => s.id_teacher === user.id_teacher);
+        const teacherSections = rawSec.filter((s) => Number(s.id_teacher) === Number(user.id_teacher));
         setAssignments(teacherSections);
         setAllDetails(Array.isArray(detRes) ? detRes : (detRes?.data || []));
         setAllRegistrations(Array.isArray(regRes) ? regRes : (regRes?.data || []));
         setAllUsers(Array.isArray(userRes) ? userRes : (userRes?.data || []));
-      } catch(err) {
-        console.error(err);
+      } catch (err) {
+        if (!cancelled) console.error(err);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
-    }
-    loadData();
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [user, selectedPeriod]);
 
-  // Dropdown selections
   const careerOptions = useMemo(() => {
-    return [...new Set(assignments.map(a => a.Career?.name_career || 'N/A'))];
+    return [...new Set(assignments.map((a) => a.Career?.name_career || 'N/A'))];
   }, [assignments]);
-  
-  const [career, setCareer] = useState('');
-  useEffect(() => { 
-    if (!careerOptions.includes(career) && careerOptions.length > 0) setCareer(careerOptions[0]); 
-  }, [careerOptions, career]);
+
+  const career = careerOptions.includes(careerChoice) ? careerChoice : (careerOptions[0] || '');
 
   const subjectOptions = useMemo(() => {
-    return [...new Set(assignments.filter(a => (a.Career?.name_career || 'N/A') === career).map(a => a.Subject?.name_subject || 'N/A'))];
+    return [
+      ...new Set(
+        assignments
+          .filter((a) => (a.Career?.name_career || 'N/A') === career)
+          .map((a) => a.Subject?.name_subject || 'N/A')
+      )
+    ];
   }, [career, assignments]);
-  
-  const [subject, setSubject] = useState('');
-  useEffect(() => { 
-    if (!subjectOptions.includes(subject) && subjectOptions.length > 0) setSubject(subjectOptions[0]); 
-  }, [subjectOptions, subject]);
+
+  const subject = subjectOptions.includes(subjectChoice) ? subjectChoice : (subjectOptions[0] || '');
 
   const sectionOptions = useMemo(() => {
-    return assignments.filter(a => (a.Career?.name_career || 'N/A') === career && (a.Subject?.name_subject || 'N/A') === subject);
+    return assignments.filter(
+      (a) =>
+        (a.Career?.name_career || 'N/A') === career &&
+        (a.Subject?.name_subject || 'N/A') === subject
+    );
   }, [career, subject, assignments]);
-  
-  const [sectionObj, setSectionObj] = useState(null);
-  const [selectedSectionId, setSelectedSectionId] = useState('');
 
-  useEffect(() => { 
-    if (sectionOptions.length > 0) {
-      if (!selectedSectionId || !sectionOptions.find(s => s.id_section === Number(selectedSectionId))) {
-        setSelectedSectionId(String(sectionOptions[0].id_section));
-        setSectionObj(sectionOptions[0]);
-      } else {
-        setSectionObj(sectionOptions.find(s => s.id_section === Number(selectedSectionId)));
-      }
-    } else {
-      setSectionObj(null);
-      setSelectedSectionId('');
-    }
-  }, [sectionOptions, selectedSectionId]);
+  const sectionObj = useMemo(() => {
+    if (sectionOptions.length === 0) return null;
+    const found = sectionOptions.find((s) => String(s.id_section) === String(sectionIdChoice));
+    return found || sectionOptions[0];
+  }, [sectionOptions, sectionIdChoice]);
 
-  // Derived records
+  const selectedSectionId = sectionObj ? String(sectionObj.id_section) : '';
+
+  // Derived student records with grades + persisted contenido_1..4
   const records = useMemo(() => {
     if (!sectionObj) return [];
-    const details = allDetails.filter(d => d.id_section === sectionObj.id_section);
-    return details.map(d => {
-      const reg = allRegistrations.find(r => r.id_registration === d.id_registration);
-      const studentUser = d.Registration?.Student?.User || reg?.Student?.User || allUsers.find(u => (u.Student?.id_student === reg?.id_student || u.id_student === reg?.id_student || u.id_user === reg?.Student?.id_user));
-      
-      const cedula = studentUser?.document_id || d.Registration?.Student?.User?.document_id || reg?.Student?.User?.document_id || 'Sin CI';
-      const firstName = studentUser?.first_name || d.Registration?.Student?.User?.first_name || reg?.Student?.User?.first_name || '';
-      const lastName = studentUser?.first_lastname || d.Registration?.Student?.User?.first_lastname || reg?.Student?.User?.first_lastname || '';
-      const fullName = `${firstName} ${lastName}`.trim();
+    const details = allDetails.filter(
+      (d) => Number(d.id_section) === Number(sectionObj.id_section) && d.subject_status !== 'Retirado'
+    );
 
-      return {
-        id_detail: d.id_detail,
-        cedula: cedula,
-        name: fullName || 'Estudiante Desconocido',
-        grades: {
-          c1: d.corte_1 || '',
-          c2: d.corte_2 || '',
-          c3: d.corte_3 || '',
-          c4: d.corte_4 || ''
-        },
-        contents: { c1: '', c2: '', c3: '', c4: '' }, // We don't store this in DB currently
-        grade_status: d.grade_status
-      };
-    });
+    return details
+      .map((d) => {
+        const reg = allRegistrations.find((r) => r.id_registration === d.id_registration);
+        const studentUser =
+          d.Registration?.Student?.User ||
+          reg?.Student?.User ||
+          allUsers.find(
+            (u) =>
+              u.Student?.id_student === reg?.id_student ||
+              u.id_student === reg?.id_student ||
+              u.id_user === reg?.Student?.id_user
+          );
+
+        const cedula =
+          studentUser?.document_id ||
+          d.Registration?.Student?.User?.document_id ||
+          reg?.Student?.User?.document_id ||
+          'Sin CI';
+        const firstName =
+          studentUser?.first_name ||
+          d.Registration?.Student?.User?.first_name ||
+          reg?.Student?.User?.first_name ||
+          '';
+        const lastName =
+          studentUser?.first_lastname ||
+          d.Registration?.Student?.User?.first_lastname ||
+          reg?.Student?.User?.first_lastname ||
+          '';
+        const fullName = `${firstName} ${lastName}`.trim();
+
+        return {
+          id_detail: d.id_detail,
+          cedula,
+          name: fullName || 'Estudiante Desconocido',
+          grades: {
+            c1: formatStoredGrade(d.corte_1),
+            c2: formatStoredGrade(d.corte_2),
+            c3: formatStoredGrade(d.corte_3),
+            c4: formatStoredGrade(d.corte_4)
+          },
+          contents: {
+            c1: d.contenido_1 || '',
+            c2: d.contenido_2 || '',
+            c3: d.contenido_3 || '',
+            c4: d.contenido_4 || ''
+          },
+          grade_status: d.grade_status
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
   }, [sectionObj, allDetails, allRegistrations, allUsers]);
-
-  const [editableRecords, setEditableRecords] = useState([]);
-  
-  useEffect(() => {
-    setEditableRecords(records);
-  }, [records]);
 
   const isEditWindowOpen = useMemo(() => {
     if (!sectionObj) return false;
     if (sectionObj.AcademicPeriod?.period_status !== 'Activo') return false;
-    if (editableRecords.length > 0 && editableRecords[0].grade_status === 'Confirmada') return false;
+    if (records.length > 0 && records.every((r) => r.grade_status === 'Confirmada')) return false;
     return true;
-  }, [sectionObj, editableRecords]);
+  }, [sectionObj, records]);
 
   const filteredRecords = useMemo(() => {
     const term = search.trim().toLowerCase();
-    if (!term) return editableRecords;
+    if (!term) return records;
 
-    return editableRecords.filter((student) => {
-      return student.cedula.toLowerCase().includes(term) || student.name.toLowerCase().includes(term);
+    return records.filter(
+      (student) =>
+        student.cedula.toLowerCase().includes(term) ||
+        student.name.toLowerCase().includes(term)
+    );
+  }, [records, search]);
+
+  const activeIndex = useMemo(() => {
+    if (!activeStudentId) return -1;
+    return filteredRecords.findIndex((r) => r.id_detail === activeStudentId);
+  }, [filteredRecords, activeStudentId]);
+
+  const activeStudent = activeIndex >= 0 ? filteredRecords[activeIndex] : null;
+  const isActiveStudentLocked = !isEditWindowOpen || activeStudent?.grade_status === 'Confirmada';
+
+  const openStudentModal = (student) => {
+    setActiveStudentId(student.id_detail);
+    setModalDraft({
+      grades: { ...student.grades },
+      contents: { ...student.contents }
     });
-  }, [editableRecords, search]);
-
-  const handleGradeChange = (detailId, cut, nextValue) => {
-    if (!isEditWindowOpen) return;
-    const normalized = clampGrade(nextValue);
-
-    setEditableRecords((prev) => 
-      prev.map(r => r.id_detail === detailId ? { ...r, grades: { ...r.grades, [cut]: normalized } } : r)
-    );
   };
 
-  const handleContentChange = (detailId, cut, nextValue) => {
-    if (!isEditWindowOpen) return;
-    const sanitized = sanitizeTitleText(nextValue, LIMITS.CONTENT_MAX);
-    setEditableRecords((prev) => 
-      prev.map(r => r.id_detail === detailId ? { ...r, contents: { ...r.contents, [cut]: sanitized } } : r)
-    );
+  const closeStudentModal = () => {
+    if (isSaving) return;
+    setActiveStudentId(null);
+    setModalDraft(null);
   };
 
-  const handleSaveGrades = async () => {
-    if (!sectionObj) return;
+  const handleModalGradeChange = (cut, rawValue) => {
+    if (isActiveStudentLocked) return;
+    const normalized = sanitizeGradeInput(rawValue);
+    setModalDraft((prev) => (prev ? { ...prev, grades: { ...prev.grades, [cut]: normalized } } : prev));
+  };
+
+  const handleModalContentChange = (cut, rawValue) => {
+    if (isActiveStudentLocked) return;
+    const sanitized = sanitizeTitleText(rawValue, LIMITS.CONTENT_MAX);
+    setModalDraft((prev) => (prev ? { ...prev, contents: { ...prev.contents, [cut]: sanitized } } : prev));
+  };
+
+  const saveStudentDraft = async ({ moveNext = false } = {}) => {
+    if (!activeStudent || !modalDraft || isActiveStudentLocked) return;
+
     try {
       setIsSaving(true);
-      await Promise.all(editableRecords.map(r => {
-        const d = allDetails.find(detail => detail.id_detail === r.id_detail);
-        if(!d) return Promise.resolve();
-        
-        // Simple 4-cut average
-        const c1 = Number(r.grades.c1) || 0;
-        const c2 = Number(r.grades.c2) || 0;
-        const c3 = Number(r.grades.c3) || 0;
-        const c4 = Number(r.grades.c4) || 0;
-        let count = 0;
-        if(r.grades.c1 !== '') count++;
-        if(r.grades.c2 !== '') count++;
-        if(r.grades.c3 !== '') count++;
-        if(r.grades.c4 !== '') count++;
-        
-        const avg = count === 0 ? 0 : (c1 + c2 + c3 + c4) / count;
-        
-        let status = 'Cursando';
-        if (avg >= 9.5 && count === 4) status = 'Aprobado'; // Simplified criteria
-        else if (count === 4) status = 'Reprobado';
+      const { grades, contents } = modalDraft;
+      const statusInfo = computeStatusFromGrades(grades);
 
-        return api.put(`/registration-details/${r.id_detail}`, {
-          corte_1: r.grades.c1 === '' ? 0 : r.grades.c1,
-          corte_2: r.grades.c2 === '' ? 0 : r.grades.c2,
-          corte_3: r.grades.c3 === '' ? 0 : r.grades.c3,
-          corte_4: r.grades.c4 === '' ? 0 : r.grades.c4,
-          final_note: avg,
-          subject_status: status
-        });
-      }));
-      showNotification('success', 'Notas guardadas exitosamente');
-      
-      // Reload details to sync state
-      const detRes = await api.get('/registration-details');
-      setAllDetails(Array.isArray(detRes) ? detRes : (detRes?.data || []));
-    } catch(err) {
-      console.error(err);
-      showNotification('error', 'Error guardando notas.');
+      const payload = {
+        corte_1: grades.c1 === '' ? 0 : Number(grades.c1),
+        corte_2: grades.c2 === '' ? 0 : Number(grades.c2),
+        corte_3: grades.c3 === '' ? 0 : Number(grades.c3),
+        corte_4: grades.c4 === '' ? 0 : Number(grades.c4),
+        contenido_1: contents.c1 || '',
+        contenido_2: contents.c2 || '',
+        contenido_3: contents.c3 || '',
+        contenido_4: contents.c4 || '',
+        final_note: Number(statusInfo.numericAvg.toFixed(2)),
+        subject_status: statusInfo.dbStatus
+      };
+
+      await api.put(`/registration-details/${activeStudent.id_detail}`, payload);
+
+      // Update local state immediately so the list reflects changes right away
+      setAllDetails((prev) =>
+        prev.map((d) =>
+          d.id_detail === activeStudent.id_detail
+            ? { ...d, ...payload }
+            : d
+        )
+      );
+
+      if (moveNext && activeIndex >= 0 && activeIndex + 1 < filteredRecords.length) {
+        const nextStudent = filteredRecords[activeIndex + 1];
+        openStudentModal(nextStudent);
+      } else {
+        setActiveStudentId(null);
+        setModalDraft(null);
+        showNotification('success', `Notas y contenidos de ${activeStudent.name} guardados correctamente.`);
+      }
+    } catch (err) {
+      console.error('Error saving student grades:', err);
+      showNotification('error', err.response?.data?.message || err.message || 'Error guardando notas.');
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleNavigateModal = (delta) => {
+    if (isSaving || activeIndex < 0) return;
+    const nextIdx = activeIndex + delta;
+    if (nextIdx >= 0 && nextIdx < filteredRecords.length) {
+      openStudentModal(filteredRecords[nextIdx]);
     }
   };
 
   const handleDownloadRecord = () => {
     if (!sectionObj) return;
 
-    const reportRows = editableRecords
+    const reportRows = records
       .map((student) => {
-        const row = cuts
+        const row = CUTS
           .map((cut, index) => {
             const grade = student.grades[cut] || '--';
             const content = student.contents[cut] || 'Sin contenido';
@@ -496,7 +617,7 @@ export default function TeacherStudents() {
       'Promedio'
     ];
 
-    const rows = filteredRecords.map(student => [
+    const rows = filteredRecords.map((student) => [
       student.cedula,
       student.name,
       student.grades.c1 || '',
@@ -511,16 +632,16 @@ export default function TeacherStudents() {
     ]);
 
     const csvContent = '\uFEFF' + [headers, ...rows]
-      .map(e => e.map(val => `"${String(val).replace(/"/g, '""')}"`).join(';'))
+      .map((e) => e.map((val) => `"${String(val).replace(/"/g, '""')}"`).join(';'))
       .join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    
+
     const filename = `Listado_${sectionObj.Subject?.name_subject || 'Estudiantes'}_${sectionObj.section_code || ''}`
       .replace(/[^a-zA-Z0-9_]/g, '_');
-    
+
     link.setAttribute('href', url);
     link.setAttribute('download', `${filename}.csv`);
     link.style.visibility = 'hidden';
@@ -529,21 +650,36 @@ export default function TeacherStudents() {
     document.body.removeChild(link);
   };
 
+  const gradedCount = useMemo(
+    () => records.filter((r) => CUTS.some((c) => r.grades[c] !== '')).length,
+    [records]
+  );
+
   const metrics = [
     {
       label: 'Estudiantes inscritos',
-      value: editableRecords.length,
-      hint: sectionObj ? `${sectionObj.Subject?.name_subject} - ${sectionObj.section_code}` : 'Selecciona una asignatura',
+      value: records.length,
+      hint: sectionObj ? `${sectionObj.Subject?.name_subject} - Sec. ${sectionObj.section_code}` : 'Selecciona una asignatura',
       icon: Users,
       tone: 'primary'
+    },
+    {
+      label: 'Con notas registradas',
+      value: `${gradedCount} / ${records.length}`,
+      hint: 'Estudiantes con al menos 1 corte cargado',
+      icon: CheckCircle2,
+      tone: gradedCount === records.length && records.length > 0 ? 'success' : 'info'
     }
   ];
+
+  const modalStatusInfo = modalDraft ? computeStatusFromGrades(modalDraft.grades) : null;
+  const modalAvg = modalDraft ? computeAverage(modalDraft.grades) : '--';
 
   if (loading) {
     return (
       <AdminPageShell
-        eyebrow="Modulo Docente"
-        title="Cargar Calificaciones"
+        eyebrow="Módulo Docente"
+        title="Estudiantes Inscritos y Evaluaciones"
         subtitle="Cargando secciones y estudiantes..."
       >
         <div style={{ padding: '60px', textAlign: 'center', color: '#64748b' }}>
@@ -555,69 +691,70 @@ export default function TeacherStudents() {
 
   return (
     <AdminPageShell
-      eyebrow="Modulo Docente"
-      title="Ver Estudiantes Inscritos y Registrar Evaluaciones"
-      subtitle="Selecciona carrera, asignatura y sección para registrar calificaciones por estudiante."
+      eyebrow="Módulo Docente"
+      title="Estudiantes Inscritos y Evaluaciones"
+      subtitle="Selecciona un estudiante de la lista para registrar sus cortes y contenidos cómodamente."
       metrics={metrics}
       actions={(
         <>
-          <ActionButton variant="primary" onClick={handleSaveGrades} disabled={!sectionObj || !isEditWindowOpen || isSaving} style={{ flexGrow: 1 }}>
-            <Save size={16} /> {isSaving ? 'Guardando...' : 'Guardar Notas'}
+          <ActionButton variant="accent" onClick={handleDownloadRecord} disabled={!sectionObj || !records.length} style={{ flexGrow: 1 }}>
+            <Printer size={16} /> Descargar PDF / Imprimir
           </ActionButton>
-          <ActionButton variant="accent" onClick={handleDownloadRecord} disabled={!sectionObj || !editableRecords.length} style={{ flexGrow: 1 }}>
-            <Printer size={16} /> Descargar PDF / Imprimir Listado
-          </ActionButton>
-          <ActionButton variant="secondary" onClick={handleDownloadExcel} disabled={!sectionObj || !editableRecords.length} style={{ flexGrow: 1 }}>
+          <ActionButton variant="secondary" onClick={handleDownloadExcel} disabled={!sectionObj || !records.length} style={{ flexGrow: 1 }}>
             <FileSpreadsheet size={16} /> Descargar Excel
           </ActionButton>
         </>
       )}
     >
       <SectionCard
-        title="Seleccion academica"
-        description="El listado de estudiantes aparece segun carrera, asignatura y seccion."
+        title="Selección académica"
+        description="El listado de estudiantes aparece según período, carrera, asignatura y sección."
       >
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '12px' }}>
           <label className="form-group" style={{ marginBottom: 0 }}>
             <span className="form-label">Período Académico</span>
             <CustomSelect
               value={selectedPeriod}
-              onChange={(val) => setSelectedPeriod(String(val))}
-              options={periods.map(p => ({ value: String(p.id_period), label: p.name_period }))}
+              onChange={(val) => {
+                setSelectedPeriod(String(val));
+                setCareerChoice('');
+                setSubjectChoice('');
+                setSectionIdChoice('');
+              }}
+              options={periods.map((p) => ({ value: String(p.id_period), label: p.name_period }))}
             />
           </label>
           <label className="form-group" style={{ marginBottom: 0 }}>
             <span className="form-label">Carrera</span>
             <CustomSelect
               value={career}
-              onChange={(val) => setCareer(String(val))}
-              options={careerOptions.map((option) => ({
-                value: option,
-                label: option
-              }))}
+              onChange={(val) => {
+                setCareerChoice(String(val));
+                setSubjectChoice('');
+                setSectionIdChoice('');
+              }}
+              options={careerOptions.map((option) => ({ value: option, label: option }))}
             />
           </label>
-
           <label className="form-group" style={{ marginBottom: 0 }}>
             <span className="form-label">Asignatura</span>
             <CustomSelect
               value={subject}
-              onChange={(val) => setSubject(String(val))}
-              options={subjectOptions.map((option) => ({
-                value: option,
-                label: option
-              }))}
+              onChange={(val) => {
+                setSubjectChoice(String(val));
+                setSectionIdChoice('');
+              }}
+              options={subjectOptions.map((option) => ({ value: option, label: option }))}
             />
           </label>
-
           <label className="form-group" style={{ marginBottom: 0 }}>
-            <span className="form-label">Seccion</span>
+            <span className="form-label">Sección</span>
             <CustomSelect
               value={selectedSectionId}
-              onChange={(val) => setSelectedSectionId(String(val))}
+              onChange={(val) => setSectionIdChoice(String(val))}
               options={sectionOptions.map((option) => ({
                 value: String(option.id_section),
-                label: option.section_code
+                label: `Sección ${option.section_code}`
               }))}
             />
           </label>
@@ -632,104 +769,337 @@ export default function TeacherStudents() {
             </StatusBadge>
           ) : (
             <StatusBadge tone={isEditWindowOpen ? 'success' : 'warning'}>
-              {isEditWindowOpen ? 'Edicion habilitada' : 'Acta cerrada / Solo lectura'}
+              {isEditWindowOpen ? 'Edición habilitada' : 'Acta cerrada / Solo lectura'}
             </StatusBadge>
           )}
-          {sectionObj && isEditWindowOpen ? (
-            <span style={{ fontSize: '0.88rem', color: '#64748b' }}>
-              No olvides pulsar "Guardar Notas" luego de hacer los cambios.
+          {sectionObj && isEditWindowOpen && (
+            <span style={{ fontSize: '0.84rem', color: '#64748b' }}>
+              Usa el botón <strong>Cargar notas</strong> de cada estudiante para registrar sus cortes y contenidos.
             </span>
-          ) : null}
+          )}
         </div>
       </SectionCard>
 
       <SectionCard
-        title="Listado de estudiantes y evaluaciones"
-        description="Busca por cedula o nombre. Registra los cortes. Se autoguardarán los valores."
+        title={`Listado de estudiantes (${filteredRecords.length})`}
+        description="Presiona el botón Cargar notas en el estudiante correspondiente para registrar o consultar sus 4 cortes."
       >
         <div style={{ position: 'relative', marginBottom: '14px' }}>
-          <Search size={16} style={{ position: 'absolute', left: '12px', top: '14px', color: '#64748b' }} />
+          <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
           <input
             className="form-input"
-            placeholder="Buscar por cedula o nombre"
+            placeholder="Buscar por cédula o nombre del estudiante..."
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             style={{ paddingLeft: '38px', minHeight: '44px' }}
           />
         </div>
 
-        <div style={{ overflowX: 'auto' }}>
-          <table className="custom-table" style={{ minWidth: '1160px' }}>
-            <thead>
-              <tr>
-                <th>Cedula</th>
-                <th>Estudiante</th>
-                <th>Corte 1</th>
-                <th>Contenido 1</th>
-                <th>Corte 2</th>
-                <th>Contenido 2</th>
-                <th>Corte 3</th>
-                <th>Contenido 3</th>
-                <th>Corte 4</th>
-                <th>Contenido 4</th>
-                <th>Promedio</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredRecords.length === 0 ? (
-                <tr>
-                  <td colSpan="11" style={{ textAlign: 'center', padding: '20px', color: '#64748b' }}>
-                    No hay estudiantes inscritos en esta sección.
-                  </td>
-                </tr>
-              ) : (
-                filteredRecords.map((student) => (
-                  <tr key={student.id_detail}>
-                    <td>{student.cedula}</td>
-                    <td>{student.name}</td>
+        {filteredRecords.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: '32px 16px', color: '#64748b', background: '#f8fafc', borderRadius: '12px', border: '1px dashed #cbd5e1' }}>
+            {records.length === 0
+              ? 'No hay estudiantes inscritos en esta sección.'
+              : 'No se encontraron estudiantes con ese criterio de búsqueda.'}
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {filteredRecords.map((student) => {
+              const avg = computeAverage(student.grades);
+              const statusInfo = computeStatusFromGrades(student.grades);
+              const isLockedRow = !isEditWindowOpen || student.grade_status === 'Confirmada';
 
-                    {cuts.map((cut, idx) => (
-                      <React.Fragment key={`${student.id_detail}-${cut}`}>
-                        <td>
-                          <input
-                            className="form-input"
-                            inputMode="decimal"
-                            maxLength={5}
-                            value={student.grades[cut]}
-                            disabled={!isEditWindowOpen}
-                            onChange={(event) => handleGradeChange(student.id_detail, cut, event.target.value)}
-                            placeholder={`0–20`}
-                            style={{ minWidth: '86px', padding: '9px 10px' }}
-                          />
-                        </td>
-                        <td>
-                          <input
-                            className="form-input"
-                            maxLength={LIMITS.CONTENT_MAX}
-                            value={student.contents[cut]}
-                            disabled={!isEditWindowOpen}
-                            onChange={(event) => handleContentChange(student.id_detail, cut, event.target.value)}
-                            placeholder={`Contenido corte ${idx + 1} (máx 120)`}
-                            style={{ minWidth: '200px', padding: '9px 10px' }}
-                          />
-                        </td>
-                      </React.Fragment>
-                    ))}
+              return (
+                <div
+                  key={student.id_detail}
+                  style={{
+                    background: '#ffffff',
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '14px',
+                    padding: '12px 14px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    flexWrap: 'wrap'
+                  }}
+                >
+                  {/* Estudiante: Avatar + Nombre + Cédula */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '11px', minWidth: 0, flex: '1 1 210px' }}>
+                    <div
+                      style={{
+                        width: '38px',
+                        height: '38px',
+                        borderRadius: '10px',
+                        background: '#051124',
+                        color: '#ffd100',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: '0.78rem',
+                        fontWeight: 800,
+                        flexShrink: 0
+                      }}
+                    >
+                      {getInitials(student.name)}
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <strong style={{ display: 'block', fontSize: '0.94rem', color: '#0f172a', wordBreak: 'break-word' }}>
+                        {student.name}
+                      </strong>
+                      <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                        CI: <strong>{student.cedula}</strong>
+                      </span>
+                    </div>
+                  </div>
 
-                    <td>{computeAverage(student.grades)}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                  {/* Mini resumen de los 4 cortes */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                    {CUTS.map((cut, idx) => {
+                      const val = student.grades[cut];
+                      const hasContent = Boolean(student.contents[cut]?.trim());
+                      return (
+                        <span
+                          key={cut}
+                          title={hasContent ? `Corte ${idx + 1}: ${val || '—'} · ${student.contents[cut]}` : `Corte ${idx + 1}: ${val || 'Sin nota'}`}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            padding: '4px 8px',
+                            borderRadius: '8px',
+                            fontSize: '0.74rem',
+                            fontWeight: 700,
+                            background: val !== '' ? '#f1f5f9' : '#f8fafc',
+                            color: val !== '' ? '#0f172a' : '#94a3b8',
+                            border: '1px solid #e2e8f0'
+                          }}
+                        >
+                          <span style={{ fontWeight: 600, color: '#64748b' }}>C{idx + 1}:</span>
+                          <span>{val !== '' ? val : '—'}</span>
+                        </span>
+                      );
+                    })}
+                  </div>
+
+                  {/* Promedio + Estado + Botón */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginLeft: 'auto' }}>
+                    <div style={{ textAlign: 'right' }}>
+                      <span style={{ display: 'block', fontSize: '0.68rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>
+                        Promedio
+                      </span>
+                      <strong
+                        style={{
+                          fontSize: '0.98rem',
+                          color: avg === '--' ? '#94a3b8' : (Number(avg) >= 9.5 ? '#15803d' : '#dc2626')
+                        }}
+                      >
+                        {avg}
+                      </strong>
+                    </div>
+
+                    <StatusBadge tone={statusInfo.tone} style={{ fontSize: '0.7rem' }}>
+                      {statusInfo.label}
+                    </StatusBadge>
+
+                    <ActionButton
+                      variant={isLockedRow ? 'secondary' : 'accent'}
+                      onClick={() => openStudentModal(student)}
+                      style={{ padding: '7px 12px', fontSize: '0.78rem', borderRadius: '10px' }}
+                    >
+                      {isLockedRow ? (
+                        <>
+                          <Eye size={14} /> Ver notas
+                        </>
+                      ) : (
+                        <>
+                          <Edit3 size={14} /> Cargar notas
+                        </>
+                      )}
+                    </ActionButton>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </SectionCard>
+
+      {/* MODAL DE CALIFICACIÓN POR ESTUDIANTE */}
+      <Modal
+        open={Boolean(activeStudent && modalDraft)}
+        title={activeStudent ? activeStudent.name : 'Calificaciones'}
+        subtitle={
+          activeStudent
+            ? `CI: ${activeStudent.cedula} · ${sectionObj?.Subject?.name_subject || ''} (Sec. ${sectionObj?.section_code || ''}) · Estudiante ${activeIndex + 1} de ${filteredRecords.length}`
+            : ''
+        }
+        onClose={closeStudentModal}
+        footer={
+          <div className="teacher-grade-modal-footer">
+            <div className="teacher-grade-modal-nav">
+              <ActionButton
+                variant="ghost"
+                disabled={isSaving || activeIndex <= 0}
+                onClick={() => handleNavigateModal(-1)}
+                style={{ padding: '9px 12px' }}
+              >
+                <ChevronLeft size={15} /> Anterior
+              </ActionButton>
+              {isActiveStudentLocked && (
+                <ActionButton
+                  variant="secondary"
+                  disabled={isSaving || activeIndex < 0 || activeIndex >= filteredRecords.length - 1}
+                  onClick={() => handleNavigateModal(1)}
+                  style={{ padding: '9px 12px' }}
+                >
+                  Siguiente <ChevronRight size={15} />
+                </ActionButton>
+              )}
+            </div>
+
+            <div className="teacher-grade-modal-actions">
+              <ActionButton variant="ghost" onClick={closeStudentModal} disabled={isSaving}>
+                {isActiveStudentLocked ? 'Cerrar' : 'Cancelar'}
+              </ActionButton>
+              {!isActiveStudentLocked && (
+                <>
+                  <ActionButton
+                    variant="secondary"
+                    loading={isSaving}
+                    onClick={() => saveStudentDraft({ moveNext: false })}
+                  >
+                    <Save size={15} /> Guardar
+                  </ActionButton>
+                  {activeIndex < filteredRecords.length - 1 && (
+                    <ActionButton
+                      variant="accent"
+                      loading={isSaving}
+                      onClick={() => saveStudentDraft({ moveNext: true })}
+                    >
+                      Guardar y siguiente <ChevronRight size={15} />
+                    </ActionButton>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        }
+      >
+        {activeStudent && modalDraft && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {/* Barra superior de promedio en vivo */}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '10px',
+                padding: '12px 16px',
+                borderRadius: '12px',
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0'
+              }}
+            >
+              <div>
+                <span style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Promedio actual
+                </span>
+                <strong
+                  style={{
+                    fontSize: '1.35rem',
+                    color: modalAvg === '--' ? '#64748b' : (Number(modalAvg) >= 9.5 ? '#15803d' : '#dc2626')
+                  }}
+                >
+                  {modalAvg} <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#64748b' }}>/ 20 pts</span>
+                </strong>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                {modalStatusInfo && (
+                  <StatusBadge tone={modalStatusInfo.tone}>
+                    {modalStatusInfo.label}
+                  </StatusBadge>
+                )}
+                {isActiveStudentLocked && (
+                  <StatusBadge tone="warning">Solo lectura</StatusBadge>
+                )}
+              </div>
+            </div>
+
+            {/* Lista lineal limpia de los 4 cortes (1 fila por corte: Corte | Nota | Contenido) */}
+            <div style={{ border: '1px solid #e2e8f0', borderRadius: '14px', overflow: 'hidden', background: '#ffffff' }}>
+              <div className="teacher-grade-linear-header">
+                <span>Corte</span>
+                <span>Nota (0–20)</span>
+                <span>Contenido evaluado</span>
+              </div>
+
+              {CUTS.map((cut, idx) => (
+                <div
+                  key={cut}
+                  className="teacher-grade-linear-row"
+                  style={{
+                    borderTop: idx > 0 ? '1px solid #f1f5f9' : 'none'
+                  }}
+                >
+                  <div className="teacher-grade-linear-label">
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: '24px',
+                        height: '24px',
+                        borderRadius: '7px',
+                        background: '#051124',
+                        color: '#ffd100',
+                        fontSize: '0.74rem',
+                        fontWeight: 800,
+                        flexShrink: 0
+                      }}
+                    >
+                      {idx + 1}
+                    </span>
+                    <strong style={{ fontSize: '0.86rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                      Corte {idx + 1}
+                    </strong>
+                  </div>
+
+                  <input
+                    className="form-input teacher-grade-linear-score"
+                    inputMode="decimal"
+                    maxLength={5}
+                    aria-label={`Nota Corte ${idx + 1}`}
+                    value={modalDraft.grades[cut]}
+                    disabled={isActiveStudentLocked}
+                    onChange={(e) => handleModalGradeChange(cut, e.target.value)}
+                    placeholder="0 – 20"
+                    style={{ minHeight: '40px', fontSize: '0.92rem', fontWeight: 700, textAlign: 'center' }}
+                  />
+
+                  <input
+                    className="form-input teacher-grade-linear-content"
+                    maxLength={LIMITS.CONTENT_MAX}
+                    aria-label={`Contenido Corte ${idx + 1}`}
+                    value={modalDraft.contents[cut]}
+                    disabled={isActiveStudentLocked}
+                    onChange={(e) => handleModalContentChange(cut, e.target.value)}
+                    placeholder={`Tema o evaluación del corte ${idx + 1} (máx. ${LIMITS.CONTENT_MAX})`}
+                    style={{ minHeight: '40px', fontSize: '0.86rem' }}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </Modal>
+
       {/* NOTIFICACIÓN CENTRAL */}
       <style>{`@keyframes notifPop { from { transform: scale(0.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }`}</style>
       {notification.show && (
         <div
           style={{
-            position: 'fixed', inset: 0, zIndex: 110,
+            position: 'fixed', inset: 0, zIndex: 10010,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             background: 'rgba(15, 23, 42, 0.4)',
             animation: 'notifPop 0.25s ease',
