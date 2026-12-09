@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
-import { Search, Users, UserPlus, Edit3, Trash2, GraduationCap, Briefcase, Shield, Check, Sparkles, CheckSquare, Square, ClipboardCheck, Layers, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Search, Users, UserPlus, Edit3, Trash2, GraduationCap, Briefcase, Shield, Check, Sparkles, CheckSquare, Square, ClipboardCheck, Layers, ChevronLeft, ChevronRight, Eye, EyeOff, Copy } from 'lucide-react';
 import { AdminPageShell, ActionButton, DataTable, Modal, SectionCard, StatusBadge, fieldStyle, CustomSelect, Pagination, FormAlert } from './AdminPageShell';
 import { careerCatalog } from './adminSeedData';
 import { registerUser } from '../../../services/auth';
@@ -469,6 +469,36 @@ export default function UserManagement() {
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [createdPassword, setCreatedPassword] = useState(null);
+  const [revealCreatedPassword, setRevealCreatedPassword] = useState(false);
+  const [copiedCreatedPassword, setCopiedCreatedPassword] = useState(false);
+
+  const closeCreatedPasswordModal = () => {
+    setCreatedPassword(null);
+    setRevealCreatedPassword(false);
+    setCopiedCreatedPassword(false);
+  };
+
+  const handleCopyCreatedPassword = async () => {
+    if (!createdPassword) return;
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(createdPassword);
+      } else {
+        const tempInput = document.createElement('textarea');
+        tempInput.value = createdPassword;
+        tempInput.style.position = 'fixed';
+        tempInput.style.opacity = '0';
+        document.body.appendChild(tempInput);
+        tempInput.select();
+        document.execCommand('copy');
+        document.body.removeChild(tempInput);
+      }
+      setCopiedCreatedPassword(true);
+      setTimeout(() => setCopiedCreatedPassword(false), 2200);
+    } catch (copyErr) {
+      console.error('Error copying temporary password:', copyErr);
+    }
+  };
   const [careerList, setCareerList] = useState([]);
   const [extraFilter, setExtraFilter] = useState('');
   const [academicTitles, setAcademicTitles] = useState(defaultTeacherTitleOptions);
@@ -1031,6 +1061,8 @@ export default function UserManagement() {
           setAdminForm(createInitialForm('admin'));
         }
         if (tempPassword) {
+          setRevealCreatedPassword(false);
+          setCopiedCreatedPassword(false);
           setCreatedPassword(tempPassword);
         }
       }
@@ -1868,7 +1900,7 @@ export default function UserManagement() {
             <button
               type="button"
               aria-label="Cerrar"
-              onClick={() => setCreatedPassword(null)}
+              onClick={closeCreatedPasswordModal}
               style={{
                 position: 'absolute', top: '14px', right: '14px', width: '36px', height: '36px',
                 borderRadius: '10px', border: '1px solid #e2e8f0', background: '#f8fafc',
@@ -1878,18 +1910,18 @@ export default function UserManagement() {
             >
               &times;
             </button>
-            <div style={{ textAlign: 'center', marginBottom: '24px' }}>
+            <div style={{ textAlign: 'center', marginBottom: '20px' }}>
               <div style={{
                 width: '56px', height: '56px', borderRadius: '50%',
-                background: 'rgba(255, 209, 0, 0.12)', color: '#7c5a00',
+                background: 'rgba(255, 209, 0, 0.14)', color: '#7c5a00',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                margin: '0 auto 16px'
+                margin: '0 auto 14px'
               }}>
                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
                 </svg>
               </div>
-              <h3 style={{ margin: 0, fontSize: '1.3rem', fontWeight: 800, color: '#0f172a' }}>
+              <h3 style={{ margin: 0, fontSize: '1.28rem', fontWeight: 800, color: '#0f172a' }}>
                 Usuario creado exitosamente
               </h3>
               <p style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '6px', marginBottom: 0 }}>
@@ -1898,29 +1930,87 @@ export default function UserManagement() {
             </div>
             <div style={{
               background: '#f8fafc', border: '1px solid #dbeafe', borderRadius: '14px',
-              padding: '20px', marginBottom: '24px'
+              padding: '18px', marginBottom: '18px'
             }}>
-              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '12px' }}>
-                Contraseña temporal
+              <div style={{ fontSize: '0.74rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '10px' }}>
+                Contraseña temporal (un solo uso)
               </div>
               <div style={{
-                fontSize: '1.4rem', fontWeight: 800, color: '#2563eb',
-                fontFamily: 'monospace', letterSpacing: '0.1em', textAlign: 'center',
-                padding: '12px', background: '#fff', borderRadius: '10px',
-                border: '1px dashed #93c5fd'
+                fontSize: revealCreatedPassword ? '1.3rem' : '1.45rem',
+                fontWeight: 800,
+                color: revealCreatedPassword ? '#1d4ed8' : '#051124',
+                fontFamily: 'monospace',
+                letterSpacing: revealCreatedPassword ? '0.08em' : '0.18em',
+                textAlign: 'center',
+                padding: '12px',
+                background: '#ffffff',
+                borderRadius: '10px',
+                border: '1px dashed #93c5fd',
+                userSelect: revealCreatedPassword ? 'all' : 'none',
+                wordBreak: 'break-all'
               }}>
-                {createdPassword}
+                {revealCreatedPassword ? createdPassword : '••••••••••••'}
               </div>
+              <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
+                <button
+                  type="button"
+                  onClick={() => setRevealCreatedPassword((prev) => !prev)}
+                  style={{
+                    flex: 1,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    padding: '9px 12px',
+                    borderRadius: '10px',
+                    border: '1px solid #cbd5e1',
+                    background: '#ffffff',
+                    color: '#0f172a',
+                    fontSize: '0.82rem',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {revealCreatedPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                  {revealCreatedPassword ? 'Ocultar' : 'Ver clave'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyCreatedPassword}
+                  style={{
+                    flex: 1,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    padding: '9px 12px',
+                    borderRadius: '10px',
+                    border: copiedCreatedPassword ? '1px solid #16a34a' : '1px solid #051124',
+                    background: copiedCreatedPassword ? '#f0fdf4' : '#051124',
+                    color: copiedCreatedPassword ? '#15803d' : '#ffffff',
+                    fontSize: '0.82rem',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {copiedCreatedPassword ? <Check size={15} /> : <Copy size={15} />}
+                  {copiedCreatedPassword ? 'Copiada' : 'Copiar'}
+                </button>
+              </div>
+              <p style={{ margin: '12px 0 0', fontSize: '0.76rem', color: '#64748b', lineHeight: 1.45, textAlign: 'center' }}>
+                Esta clave solo se muestra una vez (se almacena cifrada) y el sistema exigirá cambiarla en el primer inicio de sesión.
+              </p>
             </div>
             <button
-              onClick={() => setCreatedPassword(null)}
+              type="button"
+              onClick={closeCreatedPasswordModal}
               style={{
-                width: '100%', padding: '14px', borderRadius: '12px',
+                width: '100%', padding: '13px', borderRadius: '12px',
                 border: 'none', background: '#ffd100', color: '#051124',
                 fontWeight: 700, fontSize: '0.95rem', cursor: 'pointer'
               }}
             >
-              Cerrar
+              Entendido, cerrar
             </button>
           </div>
         </div>
