@@ -158,7 +158,7 @@ export default function AdminDashboard() {
   if (loading) {
     return (
       <AdminPageShell
-        eyebrow="Dashboard administrativo"
+        eyebrow="Panel Principal Administrativo"
         title="Visión general del panel de administración"
         subtitle="Cargando datos del sistema..."
         metrics={[
@@ -178,7 +178,7 @@ export default function AdminDashboard() {
   if (error && !data) {
     return (
       <AdminPageShell
-        eyebrow="Dashboard administrativo"
+        eyebrow="Panel Principal Administrativo"
         title="Visión general del panel de administración"
         subtitle="Error al conectar con los servicios del sistema."
         metrics={[
@@ -198,7 +198,7 @@ export default function AdminDashboard() {
           borderTop: '4px solid #ef4444'
         }}>
           <h4 style={{ color: '#991b1b', fontSize: '1.2rem', fontWeight: 800, margin: '0 0 12px 0' }}>
-            No se pudieron cargar los datos del Dashboard
+            No se pudieron cargar los datos del Panel Principal
           </h4>
           <p style={{ color: '#64748b', fontSize: '0.9rem', maxWidth: '480px', margin: '0 auto 20px auto' }}>
             {error.includes('Token') || error.includes('401') || error.includes('autorizado') || error.includes('Bearer')
@@ -259,7 +259,7 @@ export default function AdminDashboard() {
 
   return (
     <AdminPageShell
-      eyebrow="Dashboard administrativo"
+      eyebrow="Panel Principal Administrativo"
       title="Visión general del panel de administración"
       subtitle="Métricas generales, actividad reciente del sistema y tareas administrativas pendientes."
       metrics={metrics}

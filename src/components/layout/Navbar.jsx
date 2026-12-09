@@ -225,7 +225,7 @@ export default function Navbar({ onMenuClick }) {
     
     switch (lastSegment) {
       case 'dashboard':
-        return 'Dashboard';
+        return 'Panel Principal';
       case 'users':
         return 'Gestión de Usuarios';
       case 'careers':

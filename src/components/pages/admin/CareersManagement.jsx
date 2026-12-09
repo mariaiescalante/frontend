@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, School, BookOpenCheck, Plus, Trash2, AlertTriangle, Eye, EyeOff, CheckCircle2 } from 'lucide-react';
-import { AdminPageShell, ActionButton, Modal, SectionCard, StatusBadge, fieldStyle, ProgressBar, CustomSelect, FormAlert } from './AdminPageShell';
+import { Search, School, BookOpenCheck, Plus, Trash2, AlertTriangle, Eye, EyeOff, CheckCircle2, ChevronDown, RotateCcw } from 'lucide-react';
+import { AdminPageShell, ActionButton, Modal, SectionCard, StatusBadge, fieldStyle, ProgressBar, CustomSelect, FormAlert, Pagination } from './AdminPageShell';
 import api from '../../../services/api';
 import {
   LIMITS,
@@ -27,11 +27,17 @@ const mapCareer = (c) => ({
   pensumProgress: Number(c.pensum_progress || 0)
 });
 
+const ITEMS_PER_PAGE = 6;
+
 export default function CareersManagement() {
   const navigate = useNavigate();
   const [careers, setCareers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
+  const [regimeFilter, setRegimeFilter] = useState('Todos');
+  const [statusFilter, setStatusFilter] = useState('Todas');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [expandedCareers, setExpandedCareers] = useState({});
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCareer, setEditingCareer] = useState(null);
   const [formError, setFormError] = useState('');
@@ -50,7 +56,7 @@ export default function CareersManagement() {
     is_active: true
   });
 
-  async function loadCareers() {
+  const loadCareers = useCallback(async () => {
     try {
       setLoading(true);
       const res = await api.get('/careers');
@@ -61,17 +67,83 @@ export default function CareersManagement() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
-    loadCareers();
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoading(true);
+        const res = await api.get('/careers');
+        if (cancelled) return;
+        const rawCareers = Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+        setCareers(rawCareers.map(mapCareer));
+      } catch (err) {
+        if (!cancelled) console.error('Error fetching careers:', err);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const visibleCareers = useMemo(() => {
-    return careers.filter((career) => 
-      `${career.code} ${career.name} ${career.regime} ${career.activePensumName || ''}`.toLowerCase().includes(query.toLowerCase())
-    );
-  }, [careers, query]);
+    const q = query.trim().toLowerCase();
+    return careers.filter((career) => {
+      if (regimeFilter !== 'Todos' && career.regime !== regimeFilter) return false;
+      if (statusFilter !== 'Todas' && career.status !== statusFilter) return false;
+      if (!q) return true;
+      return `${career.code} ${career.name} ${career.regime} ${career.activePensumName || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [careers, query, regimeFilter, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(visibleCareers.length / ITEMS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+
+  const paginatedCareers = useMemo(() => {
+    const start = (safePage - 1) * ITEMS_PER_PAGE;
+    return visibleCareers.slice(start, start + ITEMS_PER_PAGE);
+  }, [visibleCareers, safePage]);
+
+  const pageRangeStart = visibleCareers.length === 0 ? 0 : (safePage - 1) * ITEMS_PER_PAGE + 1;
+  const pageRangeEnd = Math.min(safePage * ITEMS_PER_PAGE, visibleCareers.length);
+
+  const hasActiveFilters = query.trim() !== '' || regimeFilter !== 'Todos' || statusFilter !== 'Todas';
+
+  const handleResetFilters = () => {
+    setQuery('');
+    setRegimeFilter('Todos');
+    setStatusFilter('Todas');
+    setCurrentPage(1);
+    setExpandedCareers({});
+  };
+
+  const allPageExpanded =
+    paginatedCareers.length > 0 &&
+    paginatedCareers.every((c) => Boolean(expandedCareers[c.id]));
+
+  const toggleCareerCard = (careerId) => {
+    setExpandedCareers((prev) => ({
+      ...prev,
+      [careerId]: !prev[careerId]
+    }));
+  };
+
+  const handleToggleExpandAllPage = () => {
+    if (allPageExpanded) {
+      setExpandedCareers({});
+    } else {
+      const next = {};
+      paginatedCareers.forEach((c) => {
+        next[c.id] = true;
+      });
+      setExpandedCareers(next);
+    }
+  };
 
   const handleNewCareer = () => {
     setEditingCareer(null);
@@ -282,92 +354,214 @@ export default function CareersManagement() {
         </div>
       )}
 
-      <SectionCard title="Buscador de carreras" description="Filtra por código, nombre, régimen o pensum para ubicar un programa académico con rapidez.">
-        <div style={{ maxWidth: '420px' }}>
-          <div style={{ position: 'relative' }}>
-            <Search size={16} style={{ position: 'absolute', left: '14px', top: '14px', color: '#94a3b8', pointerEvents: 'none' }} />
-            <input
-              type="search"
-              name="career-search-query"
-              autoComplete="off"
-              data-lpignore="true"
-              data-1p-ignore="true"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Buscar carrera"
-              style={{ ...fieldStyle, minHeight: '44px', lineHeight: 1.2, paddingLeft: '42px' }}
+      <SectionCard
+        title="Filtros de carreras"
+        description="Filtra por régimen, estado o busca por código, nombre o pensum para ubicar un programa con rapidez."
+        actions={
+          hasActiveFilters ? (
+            <ActionButton variant="ghost" icon={RotateCcw} onClick={handleResetFilters}>
+              Limpiar filtros
+            </ActionButton>
+          ) : null
+        }
+      >
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '12px' }}>
+          <label className="form-group" style={{ marginBottom: 0 }}>
+            <span className="form-label">Buscar carrera</span>
+            <div style={{ position: 'relative' }}>
+              <Search size={16} style={{ position: 'absolute', left: '14px', top: '14px', color: '#94a3b8', pointerEvents: 'none' }} />
+              <input
+                type="search"
+                name="career-search-query"
+                autoComplete="off"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setCurrentPage(1);
+                }}
+                placeholder="Código, nombre o pensum"
+                style={{ ...fieldStyle, minHeight: '44px', lineHeight: 1.2, paddingLeft: '42px' }}
+              />
+            </div>
+          </label>
+
+          <label className="form-group" style={{ marginBottom: 0 }}>
+            <span className="form-label">Régimen académico</span>
+            <CustomSelect
+              value={regimeFilter}
+              onChange={(value) => {
+                setRegimeFilter(String(value));
+                setCurrentPage(1);
+                setExpandedCareers({});
+              }}
+              options={[
+                { value: 'Todos', label: 'Todos los regímenes' },
+                { value: 'Semestral', label: 'Semestral' },
+                { value: 'Trimestral', label: 'Trimestral' }
+              ]}
             />
-          </div>
+          </label>
+
+          <label className="form-group" style={{ marginBottom: 0 }}>
+            <span className="form-label">Estado</span>
+            <CustomSelect
+              value={statusFilter}
+              onChange={(value) => {
+                setStatusFilter(String(value));
+                setCurrentPage(1);
+                setExpandedCareers({});
+              }}
+              options={[
+                { value: 'Todas', label: 'Todos los estados' },
+                { value: 'Activa', label: 'Activas' },
+                { value: 'Inactiva', label: 'Inactivas' }
+              ]}
+            />
+          </label>
         </div>
       </SectionCard>
 
-      <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: '18px' }}>
-        {visibleCareers.map((career) => (
-          <article key={career.code} className="glass-panel" style={{ background: '#ffffff', border: '1px solid #dbe4f0', borderRadius: '18px', padding: '22px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                  <StatusBadge tone={career.status === 'Activa' ? 'success' : 'warning'}>{career.status}</StatusBadge>
-                  <StatusBadge tone={career.regime === 'Trimestral' ? 'accent' : 'info'}>{career.regime}</StatusBadge>
-                </div>
-                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#0f172a' }}>{career.name}</h3>
-                <p style={{ margin: 0, color: '#64748b', fontSize: '0.88rem' }}>
-                  {career.activePensumName ? career.activePensumName : 'Sin pensum registrado'}
-                </p>
-              </div>
-              <div style={{ width: '42px', height: '42px', borderRadius: '12px', background: 'rgba(5, 17, 36, 0.08)', color: '#051124', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <School size={20} />
-              </div>
-            </div>
+      <div>
+        {visibleCareers.length > 0 && (
+          <div className="sections-cards-toolbar">
+            <span style={{ fontSize: '0.84rem', color: '#64748b', fontWeight: 600 }}>
+              Mostrando <strong style={{ color: '#0f172a' }}>{pageRangeStart}–{pageRangeEnd}</strong> de{' '}
+              <strong style={{ color: '#0f172a' }}>{visibleCareers.length}</strong>{' '}
+              {visibleCareers.length === 1 ? 'carrera' : 'carreras'}
+            </span>
+            {paginatedCareers.length > 1 && (
+              <button
+                type="button"
+                className="section-card-mobile-expand-toggle"
+                onClick={handleToggleExpandAllPage}
+              >
+                {allPageExpanded ? 'Contraer todas' : 'Expandir todas'}
+              </button>
+            )}
+          </div>
+        )}
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
-              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px' }}>
-                <span style={{ display: 'block', fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.08em' }}>Código</span>
-                <strong style={{ color: '#0f172a' }}>{career.code}</strong>
-              </div>
-              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px' }}>
-                <span style={{ display: 'block', fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.08em' }}>Estudiantes</span>
-                <strong style={{ color: '#0f172a' }}>
-                  {career.studentsCount} {career.studentsCount === 1 ? 'registrado' : 'registrados'}
-                </strong>
-              </div>
-            </div>
+        {visibleCareers.length === 0 ? (
+          <div style={{ padding: '42px 20px', textAlign: 'center', color: '#64748b', background: '#ffffff', border: '1px dashed #cbd5e1', borderRadius: '16px' }}>
+            No se encontraron carreras con los filtros aplicados.
+          </div>
+        ) : (
+          <section className="sections-cards-grid">
+            {paginatedCareers.map((career) => {
+              const isExpanded = Boolean(expandedCareers[career.id]);
+              return (
+                <article
+                  key={career.id || career.code}
+                  className={`section-card-item${isExpanded ? ' is-expanded' : ''}`}
+                >
+                  <button
+                    type="button"
+                    className="section-card-header-btn"
+                    aria-expanded={isExpanded}
+                    onClick={() => toggleCareerCard(career.id)}
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0, flex: 1 }}>
+                      <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                        <StatusBadge tone={career.status === 'Activa' ? 'success' : 'warning'}>{career.status}</StatusBadge>
+                        <StatusBadge tone={career.regime === 'Trimestral' ? 'accent' : 'info'}>{career.regime}</StatusBadge>
+                      </div>
+                      <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#0f172a', lineHeight: 1.25 }}>
+                        {career.name}
+                      </h3>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '12px' }}>
-              <div>
-                <p style={{ margin: '0 0 6px', color: '#64748b', fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase' }}>Créditos</p>
-                <strong>{career.credits}</strong>
-              </div>
-              <div>
-                <p style={{ margin: '0 0 6px', color: '#64748b', fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase' }}>
-                  {career.regime === 'Trimestral' ? 'Trimestres' : 'Semestres'}
-                </p>
-                <strong>{career.semesters}</strong>
-              </div>
-              <div>
-                <p style={{ margin: '0 0 6px', color: '#64748b', fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase' }}>Materias</p>
-                <strong>{career.subjects}</strong>
-              </div>
-            </div>
+                      {/* Introducción compacta en móvil */}
+                      <div className="section-card-mobile-preview">
+                        <span style={{ color: '#051124', fontWeight: 700 }}>{career.code}</span>
+                        <span>·</span>
+                        <span>{career.studentsCount} est.</span>
+                        <span>·</span>
+                        <span>{career.subjects} materias</span>
+                      </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                <span style={{ color: '#64748b', fontSize: '0.82rem', fontWeight: 600 }}>Cobertura del pensum</span>
-                <span style={{ color: '#475569', fontSize: '0.78rem', fontWeight: 700 }}>
-                  {career.coveredSemesters}/{career.semesters} {career.regime === 'Trimestral' ? 'trimestres' : 'semestres'}
-                </span>
-              </div>
-              <ProgressBar value={career.pensumProgress} tone={career.status === 'Activa' ? 'primary' : 'warning'} />
-            </div>
+                      {/* Subtítulo pensum visible en escritorio */}
+                      <p className="section-card-desktop-meta" style={{ margin: 0, color: '#64748b', fontSize: '0.88rem' }}>
+                        {career.activePensumName ? career.activePensumName : 'Sin pensum registrado'}
+                      </p>
+                    </div>
 
-            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-              <ActionButton variant="secondary" onClick={() => handleEditCareer(career)}>Editar</ActionButton>
-              <ActionButton variant="ghost" onClick={() => navigate(`/admin/pensum?career=${career.code}`)}>Ver pensum</ActionButton>
-              <ActionButton variant="danger" icon={Trash2} onClick={() => handleOpenDelete(career)}>Eliminar</ActionButton>
-            </div>
-          </article>
-        ))}
-      </section>
+                    <div className="section-card-desktop-icon">
+                      <School size={20} />
+                    </div>
+                    <span className="section-card-chevron" aria-hidden="true">
+                      <ChevronDown size={16} />
+                    </span>
+                  </button>
+
+                  <div className="section-card-details">
+                    <div className="section-card-mobile-only-meta">
+                      <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                        Pensum: <strong style={{ color: '#0f172a' }}>{career.activePensumName ? career.activePensumName : 'Sin pensum registrado'}</strong>
+                      </span>
+                    </div>
+
+                    <div className="section-card-info-grid">
+                      <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px' }}>
+                        <span style={{ display: 'block', fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.08em' }}>Código</span>
+                        <strong style={{ color: '#0f172a' }}>{career.code}</strong>
+                      </div>
+                      <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px' }}>
+                        <span style={{ display: 'block', fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.08em' }}>Estudiantes</span>
+                        <strong style={{ color: '#0f172a' }}>
+                          {career.studentsCount} {career.studentsCount === 1 ? 'registrado' : 'registrados'}
+                        </strong>
+                      </div>
+                    </div>
+
+                    <div className="career-stats-grid">
+                      <div>
+                        <p style={{ margin: '0 0 6px', color: '#64748b', fontSize: '0.76rem', fontWeight: 700, textTransform: 'uppercase' }}>Créditos</p>
+                        <strong>{career.credits}</strong>
+                      </div>
+                      <div>
+                        <p style={{ margin: '0 0 6px', color: '#64748b', fontSize: '0.76rem', fontWeight: 700, textTransform: 'uppercase' }}>
+                          {career.regime === 'Trimestral' ? 'Trimestres' : 'Semestres'}
+                        </p>
+                        <strong>{career.semesters}</strong>
+                      </div>
+                      <div>
+                        <p style={{ margin: '0 0 6px', color: '#64748b', fontSize: '0.76rem', fontWeight: 700, textTransform: 'uppercase' }}>Materias</p>
+                        <strong>{career.subjects}</strong>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                        <span style={{ color: '#64748b', fontSize: '0.82rem', fontWeight: 600 }}>Cobertura del pensum</span>
+                        <span style={{ color: '#475569', fontSize: '0.78rem', fontWeight: 700 }}>
+                          {career.coveredSemesters}/{career.semesters} {career.regime === 'Trimestral' ? 'trimestres' : 'semestres'}
+                        </span>
+                      </div>
+                      <ProgressBar value={career.pensumProgress} tone={career.status === 'Activa' ? 'primary' : 'warning'} />
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: 'auto' }}>
+                      <ActionButton variant="secondary" onClick={() => handleEditCareer(career)}>Editar</ActionButton>
+                      <ActionButton variant="ghost" onClick={() => navigate(`/admin/pensum?career=${career.code}`)}>Ver pensum</ActionButton>
+                      <ActionButton variant="danger" icon={Trash2} onClick={() => handleOpenDelete(career)}>Eliminar</ActionButton>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </section>
+        )}
+
+        <Pagination
+          currentPage={safePage}
+          totalPages={totalPages}
+          onPageChange={(nextPage) => {
+            setCurrentPage(nextPage);
+            setExpandedCareers({});
+          }}
+        />
+      </div>
 
       <Modal
         open={modalOpen}

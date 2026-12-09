@@ -141,7 +141,7 @@ export default function ChangePassword() {
               <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '16px', marginTop: '8px' }}>
                 <Link to="/dashboard" style={{ textDecoration: 'none' }}>
                   <ActionButton variant="secondary">
-                    <ArrowLeft size={16} /> Volver al Dashboard
+                    <ArrowLeft size={16} /> Volver al Panel Principal
                   </ActionButton>
                 </Link>
               </div>

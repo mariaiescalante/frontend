@@ -55,7 +55,7 @@ export default function TeacherDashboard() {
     return (
       <AdminPageShell
         eyebrow="Panel Docente"
-        title="Dashboard Docente"
+        title="Panel Principal Docente"
         subtitle="Cargando resumen del docente..."
         metrics={[
           { label: 'Asignaturas activas', value: '...', hint: 'Cargando...', icon: BookOpenCheck, tone: 'info' },
@@ -77,7 +77,7 @@ export default function TeacherDashboard() {
   return (
     <AdminPageShell
       eyebrow="Panel Docente"
-      title="Dashboard Docente"
+      title="Panel Principal Docente"
       subtitle="Resumen de asignaturas activas, notas pendientes e historial académico."
       metrics={[
         {

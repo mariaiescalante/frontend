@@ -7,7 +7,7 @@ export const MODULE_PERMISSIONS = [
   // 1. Administración General
   {
     id: 'admin:dashboard',
-    label: 'Dashboard',
+    label: 'Panel Principal',
     category: 'Administración General',
     role: 'admin',
     description: 'Resumen global y estadísticas institucionales'
@@ -97,7 +97,7 @@ export const MODULE_PERMISSIONS = [
   // 4. Módulos de Docencia
   {
     id: 'teacher:dashboard',
-    label: 'Dashboard',
+    label: 'Panel Principal',
     category: 'Docencia',
     role: 'teacher',
     description: 'Panel principal del profesor'
@@ -141,17 +141,10 @@ export const MODULE_PERMISSIONS = [
   // 5. Módulos de Estudiantes
   {
     id: 'student:dashboard',
-    label: 'Dashboard',
+    label: 'Panel Principal',
     category: 'Estudiante',
     role: 'student',
     description: 'Panel del estudiante'
-  },
-  {
-    id: 'student:profile',
-    label: 'Datos Personales',
-    category: 'Estudiante',
-    role: 'student',
-    description: 'Consulta y actualización de perfil del estudiante'
   },
   {
     id: 'student:pensum',

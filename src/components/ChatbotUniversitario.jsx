@@ -2,16 +2,20 @@ import { useState, useRef, useEffect } from 'react';
 import { MessageCircle, X, Send, Loader2, Bot } from 'lucide-react';
 import http from '../services/api';
 
+const normalizeRoleId = (roleId) => ([1, 4, 5].includes(Number(roleId)) ? 1 : Number(roleId));
+
 const getSaludo = (roleId, nombre) => ({
-  1: `¡Bienvenido ${nombre} al asistente administrativo del SGUMS! ¿En qué puedo orientarte sobre gestión de usuarios, carreras, pensum, períodos (semestral/trimestral), aulas, inscripciones o respaldo de la base de datos?`,
-  2: `¡Bienvenido ${nombre} al asistente para docentes del SGUMS! ¿Necesitas ayuda con tus asignaturas impartidas, la carga de calificaciones por cortes o el cierre de actas?`,
-  3: `¡Hola ${nombre}! Soy el asistente estudiantil del SGUMS. Puedo orientarte sobre tu pensum, inscripción de materias, horario, récord académico y descarga de constancias. ¿Qué necesitas consultar?`,
-}[roleId] || `¡Hola ${nombre}! Soy el asistente oficial del SGUMS. ¿En qué puedo ayudarte hoy?`);
+  1: `¡Bienvenido ${nombre} al asistente administrativo del SGUMS! ¿En qué puedo orientarte sobre usuarios, carreras, pensum, períodos, secciones (tarjetas y vista horario), asignación y disponibilidad docente, inscripciones, control de notas/actas o respaldo de la base de datos?`,
+  2: `¡Bienvenido ${nombre} al asistente para docentes del SGUMS! ¿Necesitas ayuda con tus asignaturas impartidas, tu disponibilidad horaria por período, la carga de notas y contenidos por cortes o el cierre de actas?`,
+  3: `¡Hola ${nombre}! Soy el asistente estudiantil del SGUMS. Puedo orientarte sobre tu pensum, inscripción de materias, horario, récord académico, constancias y notificaciones. ¿Qué necesitas consultar?`,
+}[normalizeRoleId(roleId)] || `¡Hola ${nombre}! Soy el asistente oficial del SGUMS. ¿En qué puedo ayudarte hoy?`);
 
 const ROLE_LABELS = {
   1: 'Asistente Admin',
   2: 'Asistente Docente',
   3: 'Asistente Estudiantil',
+  4: 'Asistente Control de Estudios',
+  5: 'Asistente Gestión Académica',
 };
 
 const ROLE_THEME = {
@@ -27,14 +31,15 @@ export default function ChatbotUniversitario({ roleId = 3, userName = '' }) {
   const [cargando, setCargando] = useState(false);
   const mensajesRef = useRef(null);
   const inputRef = useRef(null);
-  const theme = ROLE_THEME[roleId] || ROLE_THEME[3];
+  const effectiveRoleId = normalizeRoleId(roleId);
+  const theme = ROLE_THEME[effectiveRoleId] || ROLE_THEME[3];
 
   useEffect(() => {
-    const nombre = userName?.trim() || (roleId === 1 ? 'Administrador' : roleId === 2 ? 'Docente' : 'Estudiante');
+    const nombre = userName?.trim() || (effectiveRoleId === 1 ? 'Administrador' : effectiveRoleId === 2 ? 'Docente' : 'Estudiante');
     setMensajes([
       { emisor: 'bot', texto: getSaludo(roleId, nombre) },
     ]);
-  }, [roleId, userName]);
+  }, [roleId, effectiveRoleId, userName]);
 
   useEffect(() => {
     mensajesRef.current?.scrollIntoView({ behavior: 'smooth' });

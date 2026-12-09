@@ -108,7 +108,7 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }) {
       : isTeacher
         ? '/teacher/dashboard'
         : '/student/dashboard',
-    name: 'Dashboard',
+    name: 'Panel Principal',
     icon: LayoutDashboard,
     visible: hasModulePermission(
       user,
@@ -270,13 +270,6 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }) {
           name: 'Constancias y Reportes',
           icon: FileLock2,
           visible: hasModulePermission(user, 'student:documents')
-        },
-        {
-          id: 'student:profile',
-          path: '/student/profile',
-          name: 'Datos Personales',
-          icon: UserCog,
-          visible: hasModulePermission(user, 'student:profile')
         }
       ]
     },
@@ -430,7 +423,7 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }) {
         <div className="sgums-sidebar-footer-actions" style={{ alignItems: isCompact ? 'center' : 'stretch' }}>
           <NavLink
             to="/change-password"
-            className={({ isActive }) => 
+            className={({ isActive }) =>
               `sgums-sidebar-footer-btn${isActive ? ' active' : ''}`
             }
             style={({ isActive }) => ({

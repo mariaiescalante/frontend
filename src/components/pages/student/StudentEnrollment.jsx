@@ -698,7 +698,7 @@ export default function StudentEnrollment() {
           </p>
           <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
             <Link to="/student/dashboard" style={{ textDecoration: 'none' }}>
-              <ActionButton variant="primary">Volver al Dashboard</ActionButton>
+              <ActionButton variant="primary">Volver al Panel Principal</ActionButton>
             </Link>
           </div>
         </div>
@@ -723,7 +723,7 @@ export default function StudentEnrollment() {
           </p>
           <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
             <Link to="/student/dashboard" style={{ textDecoration: 'none' }}>
-              <ActionButton variant="primary">Volver al Dashboard</ActionButton>
+              <ActionButton variant="primary">Volver al Panel Principal</ActionButton>
             </Link>
           </div>
         </div>

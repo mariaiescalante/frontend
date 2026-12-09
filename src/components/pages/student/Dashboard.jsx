@@ -8,7 +8,6 @@ import {
   Clock,
   Award,
   AlertTriangle,
-  User,
   BookOpen,
   ArrowRight,
   ClipboardCheck
@@ -271,33 +270,6 @@ export default function StudentDashboard() {
           description="Accede directamente a los módulos y reportes de tu portal académico."
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <Link to="/student/profile" style={{ textDecoration: 'none' }}>
-              <div
-                className="shortcut-card"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '12px',
-                  padding: '14px',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: '12px',
-                  background: '#ffffff',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease',
-                  color: '#0f172a'
-                }}
-              >
-                <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(5, 17, 36, 0.06)', display: 'flex', alignItems: 'center', justifySelf: 'center', justifyContent: 'center', color: '#051124' }}>
-                  <User size={16} />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: '0.88rem', fontWeight: 700 }}>Datos Personales</div>
-                  <div style={{ fontSize: '0.74rem', color: '#64748b' }}>Perfil y estatus académico</div>
-                </div>
-                <ArrowRight size={14} style={{ color: '#94a3b8' }} />
-              </div>
-            </Link>
-
             <Link to="/student/pensum" style={{ textDecoration: 'none' }}>
               <div
                 className="shortcut-card"

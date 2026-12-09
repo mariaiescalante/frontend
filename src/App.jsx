@@ -26,7 +26,6 @@ import TeacherRecords from './components/pages/teacher/TeacherRecords';
 import TeacherHistory from './components/pages/teacher/TeacherHistory';
 import TeacherAvailability from './components/pages/teacher/TeacherAvailability';
 import StudentDashboard from './components/pages/student/Dashboard';
-import StudentProfile from './components/pages/student/StudentProfile';
 import StudentPensum from './components/pages/student/StudentPensum';
 import StudentEnrollment from './components/pages/student/StudentEnrollment';
 import StudentSchedule from './components/pages/student/StudentSchedule';
@@ -203,7 +202,7 @@ function App() {
             <Route path="teacher/records" element={<ProtectedRoute permission="teacher:records"><TeacherRecords /></ProtectedRoute>} />
             <Route path="teacher/history" element={<ProtectedRoute permission="teacher:history"><TeacherHistory /></ProtectedRoute>} />
             <Route path="student/dashboard" element={<ProtectedRoute permission="student:dashboard"><StudentDashboard /></ProtectedRoute>} />
-            <Route path="student/profile" element={<ProtectedRoute permission="student:profile"><StudentProfile /></ProtectedRoute>} />
+            <Route path="student/profile" element={<Navigate to="/student/dashboard" replace />} />
             <Route path="student/pensum" element={<ProtectedRoute permission="student:pensum"><StudentPensum /></ProtectedRoute>} />
             <Route path="student/enrollment" element={<ProtectedRoute permission="student:enrollment"><StudentEnrollment /></ProtectedRoute>} />
             <Route path="student/schedule" element={<ProtectedRoute permission="student:schedule"><StudentSchedule /></ProtectedRoute>} />
